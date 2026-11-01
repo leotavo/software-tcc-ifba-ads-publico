@@ -1,0 +1,7 @@
+# Dados do COTAHIST ficam fora do repositório (direitos e tamanho); só caminho e hash no manifesto.
+dados/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

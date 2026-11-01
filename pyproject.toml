@@ -1,0 +1,20 @@
+[project]
+name = "avaliacao"
+version = "0.1.0"
+description = "Software de avaliação do TCC (IFBA, ADS, 2026.2): acurácia balanceada de classificadores em dias de alta e de baixa do mercado."
+requires-python = ">=3.12"
+dependencies = ["numpy==2.4.4", "pandas==3.0.2", "scikit-learn==1.8.0"]
+
+[dependency-groups]
+dev = ["pytest==8.4.2", "ruff==0.15.14"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

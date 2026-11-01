@@ -1,0 +1,47 @@
+"""Partição no tempo: treino que cresce, testes semestrais e validações anuais, com purga pelo fim do rótulo."""
+
+from collections.abc import Iterable
+
+import pandas as pd
+
+Corte = tuple[pd.Timestamp, pd.Timestamp]
+
+
+def janelas_de_teste(ano_inicio: int, ano_fim: int, meses: int) -> list[Corte]:
+    """Janelas consecutivas de `meses` meses, de 1º de janeiro de `ano_inicio` a 31 de dezembro de `ano_fim`."""
+    inicios = pd.date_range(f"{ano_inicio}-01-01", f"{ano_fim}-12-31", freq=f"{meses}MS")
+    return [(i, i + pd.DateOffset(months=meses) - pd.Timedelta(days=1)) for i in inicios]
+
+
+def origens_de_validacao(anos: Iterable[int]) -> list[Corte]:
+    """Um corte por ano de validação, de 1º de janeiro a 31 de dezembro."""
+    return [(pd.Timestamp(f"{ano}-01-01"), pd.Timestamp(f"{ano}-12-31")) for ano in anos]
+
+
+def particionar(
+    painel: pd.DataFrame,
+    inicio: pd.Timestamp,
+    fim: pd.Timestamp,
+    limite_rotulo: pd.Timestamp | None = None,
+) -> tuple[pd.Index, pd.Index]:
+    """Índices de treino e de avaliação de um corte.
+
+    Treino: dias rotulados antes de `inicio` cujo fim de rótulo também vem antes de `inicio` (purga).
+    Avaliação: dias rotulados entre `inicio` e `fim`; na validação, só os de fim de rótulo antes de
+    `limite_rotulo`, para a seleção não ler preços do período de teste.
+    """
+    fim_rotulo = painel["fim_rotulo"]
+    rotulado = fim_rotulo.notna()
+    treino = painel.index[rotulado & (painel["data"] < inicio) & (fim_rotulo < inicio)]
+    avaliacao = rotulado & painel["data"].between(inicio, fim)
+    if limite_rotulo is not None:
+        avaliacao &= fim_rotulo < limite_rotulo
+    conferir_sem_vazamento(painel, treino, inicio)
+    return treino, painel.index[avaliacao]
+
+
+def conferir_sem_vazamento(painel: pd.DataFrame, treino: pd.Index, inicio: pd.Timestamp) -> None:
+    """Para a execução se algum rótulo do treino termina no período avaliado: é erro de código."""
+    maior = painel.loc[treino, "fim_rotulo"].max()
+    if pd.notna(maior) and maior >= inicio:
+        raise RuntimeError(f"vazamento: fim de rótulo {maior.date()} no treino; a avaliação começa em {inicio.date()}")

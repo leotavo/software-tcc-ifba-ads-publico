@@ -1,0 +1,149 @@
+# Manifesto: configuração congelada antes de qualquer modelo rodar sobre 2015-2025.
+# Fonte de cada valor: ADR-0013 (repositório do texto, docs/decisions) e Apêndice A do texto.
+# Mudar qualquer valor depois deste commit exige um ADR novo. Caminho e SHA-256 dos dados
+# entram na fatia R1, quando os arquivos do COTAHIST forem lidos pela primeira vez; a segunda
+# fonte de proventos entra na fatia R2, antes do ajuste por eventos.
+
+[estudo]
+objetivo = "descritivo"
+analise = "nao confirmatoria" # não é cega: houve contas preliminares sobre o período de teste
+adr = "ADR-0013"
+
+[ativos]
+codigos = ["ABEV3", "EQTL3", "ITSA4", "TOTS3", "LREN3", "PETR4", "BOVA11"]
+mercado = "010" # TPMERC do mercado à vista (layout COTAHIST da B3)
+referencia_estado = "BOVA11"
+
+[periodos]
+ano_inicio = 2010
+ano_fim = 2025
+validacao = [2013, 2014] # seleção: média simples da AB nas duas origens, cada uma purgada
+teste_inicio = 2015
+janela_meses = 6 # 22 janelas de teste, treino crescente
+
+[alvo]
+horizonte_pregoes = 5
+alta_minima = 0.02 # "sobe": algum fechamento dos 5 pregões seguintes >= +2%
+serie = "fechamento ajustado do proprio ativo"
+
+[atributos]
+aquecimento_pregoes = 34 # primeiros pregões de cada ativo fora do treino: MACD com a linha de sinal
+medias = [5, 20] # simples e exponenciais, como razão com o fechamento (preço / média - 1)
+media_exponencial = "pandas ewm(span=n, adjust=True)" # Araujo, eq. 2.2; alfa = 2 / (n + 1) é escolha deste trabalho
+macd = [12, 26, 9]
+macd_colunas = ["macd", "sinal"] # cada coluna dividida pelo fechamento
+rsi = 14
+rsi_media = "simples" # média simples das altas e das baixas de 14 diferenças do fechamento (Araujo, eq. 2.5)
+rsi_formula = "100 - 100 / (1 + RS)" # Araujo, eq. 2.4, imprime "+"; a escala de 0 a 100 da p. 26 exige "-"
+rsi_sem_baixa = 100.0
+rsi_sem_movimento = 50.0 # sem alta e sem baixa na janela: escolha deste trabalho
+
+[estado]
+media_pregoes = 200
+alternativas = [100, 250] # verificação descritiva, fora da família de 12 (ADR-0013, item 19)
+serie = "fechamento ajustado do BOVA11"
+inclui_o_dia = true
+igualdade = "baixa"
+
+[treino]
+pesos_classe = "balanced"
+limiar_decisao = 0.5 # "sobe" quando o escore passa de 50%
+padronizacao = "so na logistica, calculada no treino de cada janela"
+demais_parametros = "padrao do scikit-learn 1.8.0"
+
+[selecao]
+criterio = "maior media simples da AB nas validacoes; empate pela ordem da grade"
+ab = "global do ano, sobre todos os dias"
+verificacao_tipo_de_dia = "frase nos Resultados: a media das AB de cada tipo de dia daria a mesma configuracao?"
+
+[grade.logistica]
+C = [0.01, 0.1, 1.0] # penalização L2; padronização só no treino
+l1_ratio = 0.0 # L2; o parâmetro penalty está obsoleto na versão 1.8.0
+solver = "lbfgs"
+max_iter = 100
+nao_convergencia = "para a execucao"
+
+[grade.arvore]
+max_depth = [3, 5, 8]
+
+[grade.random_forest]
+min_samples_leaf = [50, 10, 1]
+n_estimators = 300
+max_features = "sqrt"
+
+[grade.hist_gradient_boosting]
+max_iter = [50, 100, 200]
+learning_rate = 0.1
+max_leaf_nodes = 31
+min_samples_leaf = 20
+early_stopping = false
+
+[sementes]
+modelos = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] # árvore e random forest; estimativa = média das dez
+aplica_a = ["arvore", "random_forest"]
+fases = ["validacao", "teste", "replicas"]
+
+[medida]
+metrica = "acuracia balanceada por tipo de dia, na matriz de confusao conjunta"
+d = "AB nos dias de baixa menos AB nos dias de alta"
+d_sem_bova11 = "leitura descritiva, sem intervalo, fora da familia de 12"
+
+[intervalo]
+metodo = "mbb_exato" # blocos de datas; os ativos de uma data ficam juntos
+tipo = "percentil"
+quantil = "linear" # método padrão de numpy.quantile
+blocos = 10
+blocos_sensibilidade = 20
+inicio_do_bloco = "qualquer data com blocos - 1 datas depois dela"
+ultimo_bloco = "truncado no numero de datas de teste"
+descarte = "replica em que um tipo de dia fica sem uma das classes"
+B = 100000
+gerador = "numpy.random.default_rng"
+semente = 0 # gerador separado do dos modelos
+alfa_familiar = 0.05
+m = 12 # 4 modelos x (AB-alta, AB-baixa, d); cada intervalo a 1 - 0,05/12
+
+[desfecho]
+acaso = 50.0
+margem_pontos = 10.0
+desfechos = [
+    "nao estimavel",
+    "acerto acima do acaso nao demonstrado",
+    "assimetria acima de 10 pontos",
+    "equivalencia dentro da margem",
+    "inconclusivo frente a margem",
+    "inconclusivo por instabilidade no tempo",
+]
+fronteira = "Decimal(repr(x)) * 100, quantize(0.01, ROUND_HALF_EVEN), desigualdade estrita"
+
+[estabilidade]
+fatia = "R3"
+retiradas = "um ano de 2015 a 2025, um por vez (11)"
+nivel = "o mesmo dos 12 intervalos"
+semente = "a do intervalo, reiniciada a cada retirada"
+categorias = [
+    "assimetria abaixo de -10",
+    "assimetria acima de +10",
+    "equivalencia dentro da margem",
+    "inconclusivo frente a margem",
+]
+gatilho = "alguma retirada muda a categoria do intervalo de d, contando a direcao da assimetria"
+efeito = "so rebaixa o desfecho dado pelo intervalo de d"
+retirada_sem_classe = "ignorada e listada"
+
+[eventos]
+limite_salto_alarme = 0.30 # só alarme; desdobramentos, grupamentos e bonificações conferidos um a um
+
+[t9]
+ativo = "LREN3"
+modelo = "logistica"
+criterio = "intervalo da AB com rotulos permutados em blocos contem 50%"
+blocos = 10
+semente = 0
+
+[versoes]
+python = "3.14.4"
+numpy = "2.4.4"
+pandas = "3.0.2"
+scikit-learn = "1.8.0"
+pytest = "8.4.2"
