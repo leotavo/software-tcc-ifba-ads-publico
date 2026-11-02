@@ -55,6 +55,7 @@ def test_fixa_o_fator_do_provento():
     assert eventos["fator_provento"] == "1 - valor / fechamento com"
     assert eventos["soma_por_data"] == "com"
     assert eventos["jcp"] == "bruto"
+    assert eventos["classe_provento"] == "ON se o codigo termina em 3; PN se em 4"
 
 
 def test_fixa_preco_t9_e_emenda_da_retirada():

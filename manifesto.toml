@@ -60,7 +60,7 @@ verificacao_tipo_de_dia = "frase nos Resultados: a media das AB de cada tipo de 
 C = [0.01, 0.1, 1.0] # penalização L2; padronização só no treino
 l1_ratio = 0.0 # L2; o parâmetro penalty está obsoleto na versão 1.8.0
 solver = "lbfgs"
-max_iter = 100
+max_iter = 1000 # limite de segurança, fixado antes de qualquer execução; ADR-0013, §6e
 nao_convergencia = "para a execucao"
 
 [grade.arvore]
@@ -140,7 +140,8 @@ ajuste = "abertura e fechamento pelo mesmo fator"
 [eventos]
 limite_salto_alarme = 0.30 # só alarme; desdobramentos, grupamentos e bonificações conferidos um a um
 fator_provento = "1 - valor / fechamento com" # condicionado ao T-fator do pacote 1 (ADR-0013, §6e)
-soma_por_data = "com" # proventos da mesma data "com" somam antes do fator
+soma_por_data = "com" # proventos da mesma data "com" e da mesma classe somam antes do fator
+classe_provento = "ON se o codigo termina em 3; PN se em 4"
 jcp = "bruto"
 fonte_primaria = "coleta de 10/10/2026 (proventos-brutos/sessao-29)"
 
