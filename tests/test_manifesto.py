@@ -47,6 +47,21 @@ def test_fixa_o_que_mudaria_os_numeros():
 
 def test_sementes_valem_na_validacao_e_nas_replicas():
     assert MANIFESTO["sementes"]["fases"] == ["validacao", "teste", "replicas"]
+    assert MANIFESTO["sementes"]["agregacao"] == "media das AB por semente"
+
+
+def test_fixa_o_fator_do_provento():
+    eventos = MANIFESTO["eventos"]
+    assert eventos["fator_provento"] == "1 - valor / fechamento com"
+    assert eventos["soma_por_data"] == "com"
+    assert eventos["jcp"] == "bruto"
+
+
+def test_fixa_preco_t9_e_emenda_da_retirada():
+    assert MANIFESTO["precos"]["escala"] == "PREULT / 100 / FATCOT"
+    assert MANIFESTO["precos"]["ajuste"] == "abertura e fechamento pelo mesmo fator"
+    assert MANIFESTO["t9"]["permuta"] == "rotulos do teste, em blocos, dentro de cada janela"
+    assert MANIFESTO["estabilidade"]["emenda"] == "datas do ano retiradas; blocos sorteados na serie colada"
 
 
 def test_seis_desfechos_e_estabilidade_na_fatia_r3():

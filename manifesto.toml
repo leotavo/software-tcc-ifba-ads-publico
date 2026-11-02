@@ -82,6 +82,7 @@ early_stopping = false
 modelos = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] # árvore e random forest; estimativa = média das dez
 aplica_a = ["arvore", "random_forest"]
 fases = ["validacao", "teste", "replicas"]
+agregacao = "media das AB por semente" # não é a razão das somas; ADR-0013, §6e
 
 [medida]
 metrica = "acuracia balanceada por tipo de dia, na matriz de confusao conjunta"
@@ -130,16 +131,26 @@ categorias = [
 gatilho = "alguma retirada muda a categoria do intervalo de d, contando a direcao da assimetria"
 efeito = "so rebaixa o desfecho dado pelo intervalo de d"
 retirada_sem_classe = "ignorada e listada"
+emenda = "datas do ano retiradas; blocos sorteados na serie colada" # ADR-0013, §6e
+
+[precos]
+escala = "PREULT / 100 / FATCOT" # registro do COTAHIST
+ajuste = "abertura e fechamento pelo mesmo fator"
 
 [eventos]
 limite_salto_alarme = 0.30 # só alarme; desdobramentos, grupamentos e bonificações conferidos um a um
+fator_provento = "1 - valor / fechamento com" # condicionado ao T-fator do pacote 1 (ADR-0013, §6e)
+soma_por_data = "com" # proventos da mesma data "com" somam antes do fator
+jcp = "bruto"
+fonte_primaria = "coleta de 10/10/2026 (proventos-brutos/sessao-29)"
 
 [t9]
 ativo = "LREN3"
 modelo = "logistica"
 criterio = "intervalo da AB com rotulos permutados em blocos contem 50%"
+permuta = "rotulos do teste, em blocos, dentro de cada janela" # confere a centragem da medida, não o vazamento
 blocos = 10
-semente = 0
+semente = 0 # gerador separado do dos modelos
 
 [versoes]
 python = "3.14.4"
