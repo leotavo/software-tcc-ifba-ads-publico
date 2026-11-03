@@ -27,6 +27,7 @@ janela_meses = 6 # 22 janelas de teste, treino crescente
 horizonte_pregoes = 5
 alta_minima = 0.02 # "sobe": algum fechamento dos 5 pregões seguintes >= +2%
 serie = "fechamento ajustado do proprio ativo"
+tolerancia = 1e-9 # absoluta: "sobe" se retorno >= alta_minima - tolerancia; igualdade conta como "sobe" (03/11/2026, pacote 3)
 
 [atributos]
 aquecimento_pregoes = 34 # primeiros pregões de cada ativo fora do treino: MACD com a linha de sinal
@@ -85,6 +86,7 @@ modelos = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] # árvore e random forest; estimativa =
 aplica_a = ["arvore", "random_forest"]
 fases = ["validacao", "teste", "replicas"]
 agregacao = "media das AB por semente" # não é a razão das somas; ADR-0013, §6e
+por_janela = "semente do manifesto + indice da janela de teste; na validacao, a semente do manifesto sem indice" # índice a partir de 0 (03/11/2026, pacote 3)
 
 [medida]
 metrica = "acuracia balanceada por tipo de dia, na matriz de confusao conjunta"
