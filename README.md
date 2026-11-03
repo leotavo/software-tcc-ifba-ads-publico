@@ -36,10 +36,25 @@ dizer que o documento ainda não foi aberto pelo autor, e a execução congelada
 a abertura e o fechamento de cada pregão até o último dia "com" pelo fator do evento; o último preço da série fica igual
 ao bruto.
 
+## Alvo, atributos e estado
+
+- **Tolerância do alvo.** `[alvo] tolerancia` (1e-9) impede que um +2% exato vire "não sobe" por arredondamento. O campo
+  entrou no manifesto antes do código que o usa, mas os testes já tinham lido os arquivos reais antes do *commit*. Por
+  isso fica registrado: com tolerância 0 ou 1e-9, nenhum rótulo muda nos sete ativos brutos nem na LREN3 ajustada
+  (conferido em 03/11/2026).
+- **Aquecimento de 34 pregões.** O MACD de 26 com sinal de 9 já tem janela completa no 34º pregão; os 34 do texto tiram
+  um pregão a mais do que a conta exige. Fica assim, do lado da cautela: o teste começa em 2015, quando todo ativo já
+  passou do aquecimento.
+- **Dado inválido para.** Fechamento ausente ou datas fora de ordem param o rótulo, os atributos e o estado, sem
+  depender de o T0 ter rodado antes.
+
 ## Regressão (`tests/ouro/`)
 
-Confere o leitor contra números já publicados no texto (R-1, R-2, R-3 e R-7) e o fechamento "com" dos proventos da LREN3
-contra o COTAHIST (T-fator, 73 datas). O oráculo é uma cópia fixada por SHA-256 do script de 28/09, em
+Confere o leitor e o estado do dia contra números já publicados no texto (R-1, R-2, R-3 e R-7), o fechamento "com" dos
+proventos da LREN3 contra o COTAHIST (T-fator, 73 datas) e a taxa de "sobe" da LREN3 na série bruta (R-4, condição de
+origem; depois do ajuste ela muda por construção). O estado do produto é comparado data a data com o do script de 28/09.
+Sobre a LREN3 ajustada, o T3 e o T6 conferem que truncar a série e acrescentar um evento posterior não mudam os
+atributos de dias anteriores. O oráculo é uma cópia fixada por SHA-256 do script de 28/09, em
 `tests/ouro/original/`, com a origem em `ORIGEM.md`; o produto não a importa. `python tests/ouro/gerar_ouro.py` grava
 `tests/ouro/diferenca-filtro.txt`, que compara o filtro do produto com o desse script.
 
@@ -48,7 +63,7 @@ contra o COTAHIST (T-fator, 73 datas). O oráculo é uma cópia fixada por SHA-2
 | Fatia | Saída | Situação |
 |---|---|---|
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
-| R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital |
+| R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6 |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | — |
 | R3 | Tabela 1 com intervalo e desfecho | — |
 
@@ -61,3 +76,7 @@ contra o COTAHIST (T-fator, 73 datas). O oráculo é uma cópia fixada por SHA-2
 - **Fim do rótulo:** data do quinto fechamento seguinte do próprio ativo; o rótulo do dia depende de preços até ela.
 - **Provento:** dividendo ou juros sobre capital próprio; muda o preço sem mudar o valor da empresa.
 - **Estado do dia:** alta, se o fechamento do BOVA11 fica acima da média dos seus últimos 200 fechamentos; senão, baixa.
+- **Rótulo:** "sobe" se algum dos cinco fechamentos seguintes do ativo fica 2% ou mais acima do fechamento do dia; senão,
+  "não sobe". Dia sem cinco fechamentos seguintes fica sem rótulo.
+- **Atributo:** número calculado só com preços até o dia (médias, MACD, RSI), sempre como razão entre preços.
+- **Aquecimento:** os primeiros 34 pregões de cada ativo, fora do treino, porque o MACD com a linha de sinal precisa deles.

@@ -11,6 +11,7 @@ import pytest
 
 from avaliacao import manifesto
 from avaliacao.dados import ler_zips
+from avaliacao.eventos import ajustar, fatores, ler_capital, ler_proventos
 
 PASTA = Path(__file__).parent
 SHA256_ORIGINAL = {"conta_regime_e_alvo.py": "fecfdffba0a224bb20e93c31511e10f5f07343b2d983da6c580ed79e283f2f69"}
@@ -58,3 +59,21 @@ def painel_bruto(valores, dados_conferidos):
 @pytest.fixture(scope="session")
 def original_28_09():
     return carregar_original("conta_regime_e_alvo")
+
+
+@pytest.fixture(scope="session")
+def lren3_bruta(painel_bruto):
+    return painel_bruto[painel_bruto["ativo"] == "LREN3"].reset_index(drop=True)
+
+
+@pytest.fixture(scope="session")
+def lren3_tabela(valores, dados_conferidos, lren3_bruta):
+    """Fatores dos 73 proventos e dos cinco eventos de capital da LREN3 (pacote 2)."""
+    proventos = ler_proventos(dados_conferidos / valores["dados"]["proventos"], "LREN3")
+    capital = ler_capital(manifesto.RAIZ / valores["eventos"]["capital"], "LREN3")
+    return fatores(lren3_bruta, proventos, capital)
+
+
+@pytest.fixture(scope="session")
+def lren3_ajustada(lren3_bruta, lren3_tabela):
+    return ajustar(lren3_bruta, lren3_tabela)
