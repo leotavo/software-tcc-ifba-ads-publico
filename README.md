@@ -29,6 +29,13 @@ para se algum faltar ou diferir.
 - `COTAHIST_A2010.ZIP` a `COTAHIST_A2025.ZIP`: séries históricas anuais da B3.
 - `proventos_b3.csv`: proventos coletados no portal de empresas listadas da B3 em 10/10/2026.
 
+`eventos.csv`, na raiz e no git, lista os desdobramentos, grupamentos e bonificações, com fonte e documento. O arquivo
+guarda a razão de ações do documento (`acoes_antes`, `acoes_depois`), e não o fator já calculado: a unidade fica explícita
+e o fator sai de uma conta só (antes / depois; 1 para 5 dá 0,2). A coluna `conferido` vale `sim` ou `nao`; `nao` quer
+dizer que o documento ainda não foi aberto pelo autor, e a execução congelada exige todas em `sim`. O ajuste multiplica
+a abertura e o fechamento de cada pregão até o último dia "com" pelo fator do evento; o último preço da série fica igual
+ao bruto.
+
 ## Regressão (`tests/ouro/`)
 
 Confere o leitor contra números já publicados no texto (R-1, R-2, R-3 e R-7) e o fechamento "com" dos proventos da LREN3
@@ -41,7 +48,7 @@ contra o COTAHIST (T-fator, 73 datas). O oráculo é uma cópia fixada por SHA-2
 | Fatia | Saída | Situação |
 |---|---|---|
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
-| R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos |
+| R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | — |
 | R3 | Tabela 1 com intervalo e desfecho | — |
 

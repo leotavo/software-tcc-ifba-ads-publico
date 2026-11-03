@@ -1,0 +1,6 @@
+ativo,tipo,data_com,data_ex,acoes_antes,acoes_depois,fonte,documento,conferido
+LREN3,desdobramento,23/09/2015,24/09/2015,1,5,https://api.mziq.com/mzfilemanager/d/13154776-9416-4fce-8c46-3e54d45b03a3/ed6d347b-fe72-44ff-b95d-d2d613530a24?origin=2,Fato Relevante e AGE de 23/09/2015,nao
+LREN3,bonificacao,03/05/2017,04/05/2017,10,11,https://ri.lojasrenner.com.br/info-aos-investidores/eventos-societarios/,AGE de 03/05/2017,nao
+LREN3,bonificacao,30/04/2019,02/05/2019,10,11,https://ri.lojasrenner.com.br/info-aos-investidores/eventos-societarios/,AGE de 30/04/2019,nao
+LREN3,bonificacao,04/11/2021,05/11/2021,10,11,https://ri.lojasrenner.com.br/info-aos-investidores/eventos-societarios/,AGE de 04/11/2021,nao
+LREN3,bonificacao,11/12/2024,12/12/2024,10,11,https://ri.lojasrenner.com.br/info-aos-investidores/eventos-societarios/,AGE de 11/12/2024,nao
