@@ -1,11 +1,18 @@
-"""O manifesto tem os valores que o ADR-0013 congela."""
+"""O manifesto tem os valores que o ADR-0013 congela, e o carregador é o único caminho até eles."""
 
+import platform
+import re
 import tomllib
-from pathlib import Path
+from importlib import metadata
 
-MANIFESTO = tomllib.loads((Path(__file__).parents[1] / "manifesto.toml").read_text("utf-8"))
+import pytest
+
+from avaliacao import manifesto
+
+MANIFESTO = manifesto.carregar()
 
 
+@pytest.mark.rf("RF13", "RF30")
 def test_grade_tem_12_tentativas():
     grade = MANIFESTO["grade"]
     testados = [v for modelo in grade.values() for v in modelo.values() if isinstance(v, list)]
@@ -13,6 +20,7 @@ def test_grade_tem_12_tentativas():
     assert sum(len(v) for v in testados) == 12
 
 
+@pytest.mark.rf("RF19")
 def test_familia_de_12_intervalos_com_bonferroni():
     intervalo = MANIFESTO["intervalo"]
     assert intervalo["m"] == len(MANIFESTO["grade"]) * 3
@@ -22,11 +30,13 @@ def test_familia_de_12_intervalos_com_bonferroni():
     assert intervalo["B"] == 100_000
 
 
+@pytest.mark.rf("RF10")
 def test_selecao_nao_alcanca_o_teste():
     periodos = MANIFESTO["periodos"]
     assert max(periodos["validacao"]) < periodos["teste_inicio"]
 
 
+@pytest.mark.rf("RNF7")
 def test_estudo_descritivo_e_analise_nao_confirmatoria():
     estudo = MANIFESTO["estudo"]
     assert estudo["objetivo"] == "descritivo"
@@ -34,6 +44,7 @@ def test_estudo_descritivo_e_analise_nao_confirmatoria():
     assert "estatuto" not in estudo
 
 
+@pytest.mark.rf("RF07", "RF12")
 def test_fixa_o_que_mudaria_os_numeros():
     atributos = MANIFESTO["atributos"]
     assert atributos["aquecimento_pregoes"] == 34
@@ -45,11 +56,13 @@ def test_fixa_o_que_mudaria_os_numeros():
     assert MANIFESTO["intervalo"]["quantil"] == "linear"
 
 
+@pytest.mark.rf("RF14")
 def test_sementes_valem_na_validacao_e_nas_replicas():
     assert MANIFESTO["sementes"]["fases"] == ["validacao", "teste", "replicas"]
     assert MANIFESTO["sementes"]["agregacao"] == "media das AB por semente"
 
 
+@pytest.mark.rf("RF02")
 def test_fixa_o_fator_do_provento():
     eventos = MANIFESTO["eventos"]
     assert eventos["fator_provento"] == "1 - valor / fechamento com"
@@ -58,6 +71,7 @@ def test_fixa_o_fator_do_provento():
     assert eventos["classe_provento"] == "ON se o codigo termina em 3; PN se em 4"
 
 
+@pytest.mark.rf("RF02", "RF21", "RF31")
 def test_fixa_preco_t9_e_emenda_da_retirada():
     assert MANIFESTO["precos"]["escala"] == "PREULT / 100 / FATCOT"
     assert MANIFESTO["precos"]["ajuste"] == "abertura e fechamento pelo mesmo fator"
@@ -65,6 +79,7 @@ def test_fixa_preco_t9_e_emenda_da_retirada():
     assert MANIFESTO["estabilidade"]["emenda"] == "datas do ano retiradas; blocos sorteados na serie colada"
 
 
+@pytest.mark.rf("RF21", "RF22")
 def test_seis_desfechos_e_estabilidade_na_fatia_r3():
     assert len(MANIFESTO["desfecho"]["desfechos"]) == 6
     assert MANIFESTO["desfecho"]["desfechos"][-1] == "inconclusivo por instabilidade no tempo"
@@ -74,6 +89,56 @@ def test_seis_desfechos_e_estabilidade_na_fatia_r3():
     assert "direcao da assimetria" in estabilidade["gatilho"]
 
 
+@pytest.mark.rf("RF23", "RF24")
 def test_leituras_descritivas_ficam_fora_dos_12_intervalos():
     assert "tipo de dia" in MANIFESTO["selecao"]["verificacao_tipo_de_dia"]
     assert "sem intervalo" in MANIFESTO["medida"]["d_sem_bova11"]
+
+
+@pytest.mark.rf("RF22")
+def test_fronteira_converte_com_float_antes_do_repr():
+    assert MANIFESTO["desfecho"]["fronteira"].startswith("Decimal(repr(float(x))) * 100")
+
+
+@pytest.mark.rf("RF28")
+def test_manifesto_lista_os_16_zips_e_os_proventos():
+    nomes = [caminho.name for caminho in manifesto.arquivos_cotahist(MANIFESTO)]
+    assert nomes[0] == "COTAHIST_A2010.ZIP" and nomes[-1] == "COTAHIST_A2025.ZIP" and len(nomes) == 16
+    assert set(MANIFESTO["dados"]["sha256"]) == {*nomes, MANIFESTO["dados"]["proventos"]}
+    assert all(re.fullmatch("[0-9a-f]{64}", h) for h in MANIFESTO["dados"]["sha256"].values())
+
+
+@pytest.mark.rf("RF28")
+def test_hash_diferente_ou_arquivo_ausente_para_a_execucao(tmp_path):
+    (tmp_path / "dados").mkdir()
+    arquivo = tmp_path / "dados" / "a.zip"
+    arquivo.write_bytes(b"conteudo")
+    falso = {"dados": {"pasta": "dados", "sha256": {"a.zip": manifesto.sha256(arquivo)}}}
+    manifesto.conferir_dados(falso, raiz=tmp_path)
+    arquivo.write_bytes(b"outro conteudo")
+    with pytest.raises(ValueError, match="difere"):
+        manifesto.conferir_dados(falso, raiz=tmp_path)
+    arquivo.unlink()
+    with pytest.raises(FileNotFoundError):
+        manifesto.conferir_dados(falso, raiz=tmp_path)
+
+
+@pytest.mark.rf("RF41", "RNF4")
+def test_lock_e_pyproject_seguem_as_versoes_do_manifesto():
+    texto = (manifesto.RAIZ / "requirements.lock").read_text("utf-8")
+    travadas = dict(re.findall(r"^([a-z0-9-]+)==(\S+)", texto, flags=re.MULTILINE))
+    versoes = MANIFESTO["versoes"]
+    for pacote in ["numpy", "pandas", "scikit-learn", "pytest"]:
+        assert travadas[pacote] == versoes[pacote], pacote
+    projeto = tomllib.loads((manifesto.RAIZ / "pyproject.toml").read_text("utf-8"))["project"]
+    menor = versoes["python"].rsplit(".", 1)[0]
+    assert projeto["requires-python"] == f">={menor},<3.{int(menor.split('.')[1]) + 1}"
+
+
+@pytest.mark.rf("RNF4")
+def test_ambiente_instalado_segue_as_versoes_do_manifesto():
+    # O lock fixa o que se instala; este teste confere o que de fato roda.
+    versoes = MANIFESTO["versoes"]
+    assert platform.python_version() == versoes["python"]
+    for pacote in ["numpy", "pandas", "scikit-learn", "pytest"]:
+        assert metadata.version(pacote) == versoes[pacote], pacote

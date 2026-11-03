@@ -1,0 +1,94 @@
+"""Regressão do grupo 1 (R-1, R-2, R-3, R-7): números do texto contra as saídas gravadas de 28/09 e 02/10.
+
+O painel vem do leitor do produto (`dados.py`); o estado do dia vem da função `estados` da cópia fixada do script de
+28/09, que é o oráculo. O BOVA11 não tem evento no período (saída de 28/09, linha 3), então a série bruta basta.
+Divergência aqui é erro de código ou do texto, explicada antes da Fase 2.
+Por ora, R-1 a R-3 conferem só o leitor. No pacote 3, a troca é obrigatória: o estado passa a vir de `estado.py`, e um
+teste compara `estado.py` com a função `estados` do oráculo, data a data.
+"""
+
+import pandas as pd
+import pytest
+
+from avaliacao import manifesto
+from avaliacao.dados import conferir
+
+
+@pytest.fixture(scope="module")
+def estado(painel_bruto, valores, original_28_09):
+    referencia = painel_bruto[painel_bruto["ativo"] == valores["ativos"]["referencia_estado"]]
+    assert original_28_09.JANELA_MEDIA == valores["estado"]["media_pregoes"]
+    datas = referencia["data"].dt.strftime("%Y%m%d").tolist()
+    return original_28_09.estados(datas, referencia["fechamento"].tolist())
+
+
+def _dias(estado, inicio, fim):
+    """Estados (True = alta) das datas entre `inicio` e `fim`, em ordem."""
+    return [estado[d] for d in sorted(estado) if inicio <= d <= fim]
+
+
+def _sequencias_de_baixa(alta):
+    sequencias, atual = [], 0
+    for dia in alta:
+        if dia:
+            if atual:
+                sequencias.append(atual)
+            atual = 0
+        else:
+            atual += 1
+    return sequencias + ([atual] if atual else [])
+
+
+@pytest.mark.rf("RF28")
+def test_dados_conferem_com_o_manifesto(valores, dados_conferidos):
+    manifesto.conferir_dados(valores)  # a fixture já conferiu; aqui a conferência fica nomeada na matriz
+
+
+@pytest.mark.rf("RF01")
+def test_r7_seis_ativos_desde_2010_e_abev3_desde_novembro_de_2013(painel_bruto):
+    # Saída de 28/09, linhas 2-8: primeiro e último pregão e contagem por ativo; texto M:19.
+    resumo = painel_bruto.groupby("ativo")["data"].agg(["min", "max", "count"])
+    for ativo in ["BOVA11", "EQTL3", "ITSA4", "LREN3", "PETR4", "TOTS3"]:
+        assert resumo.loc[ativo, "min"] == pd.Timestamp("2010-01-04"), ativo
+        assert resumo.loc[ativo, "count"] == 3967, ativo
+    assert resumo.loc["ABEV3", "min"] == pd.Timestamp("2013-11-11")
+    assert resumo.loc["ABEV3", "count"] == 3009
+    assert (resumo["max"] == pd.Timestamp("2025-12-30")).all()
+
+
+@pytest.mark.rf("RF01")
+def test_t0_passa_nos_arquivos_reais_sem_ausencias(painel_bruto):
+    # Chave única, datas crescentes e preço positivo; desde a primeira data de cada ativo, nenhum pregão faltando.
+    assert conferir(painel_bruto) == dict.fromkeys(sorted(painel_bruto["ativo"].unique()), 0)
+
+
+@pytest.mark.rf("RF08")
+def test_r1_regime_de_2015_a_2025(estado):
+    # Saída de 28/09, linhas 10-11; texto M:87-89.
+    alta = _dias(estado, "20150101", "20251231")
+    sequencias = _sequencias_de_baixa(alta)
+    assert len(alta) == 2729
+    assert alta.count(False) == 834
+    assert round(100 * alta.count(False) / len(alta), 1) == 30.6
+    assert len(sequencias) == 54
+    assert sum(s >= 60 for s in sequencias) == 4
+    assert max(sequencias) == 154
+
+
+@pytest.mark.rf("RF08")
+def test_r2_regime_com_o_teste_comecando_em_2017(estado):
+    # Saída de 28/09, linha 62; texto D:122.
+    alta = _dias(estado, "20170101", "20251231")
+    assert len(alta) == 2234
+    assert alta.count(False) == 608
+
+
+@pytest.mark.rf("RF08")
+def test_r3_teste_de_araujo_todo_em_alta(estado):
+    # Saída de 02/10 (regime_teste_r017), linhas 1-2; texto I:79-80.
+    alta = _dias(estado, "20181002", "20191231")
+    assert len(alta) == 306
+    assert all(alta)
+    semestre = _dias(estado, "20180701", "20181231")
+    assert len(semestre) == 122
+    assert round(100 * semestre.count(False) / len(semestre), 1) == 44.3
