@@ -1,0 +1,2 @@
+# Cópias fixadas por SHA-256: bytes intactos, sem conversão de fim de linha.
+tests/ouro/original/*.py -text

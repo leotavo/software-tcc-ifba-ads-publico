@@ -1,6 +1,9 @@
 """Leitura dos registros de cotação do COTAHIST (B3) e conferência T0 dos dados."""
 
+import io
+import zipfile
 from collections.abc import Iterable
+from pathlib import Path
 
 import pandas as pd
 
@@ -20,10 +23,11 @@ _FATCOT = slice(210, 217)
 COLUNAS = ["ativo", "data", *_PRECOS]
 
 
-def ler_cotahist(linhas: Iterable[str], ativos: Iterable[str], mercado: str = "010") -> pd.DataFrame:
+def ler_cotahist(linhas: Iterable[str], ativos: Iterable[str], mercado: str) -> pd.DataFrame:
     """Registros de cotação (tipo 01) dos ativos pedidos, no mercado pedido, na ordem do arquivo.
 
-    Os preços vêm com duas casas implícitas e são divididos pelo fator de cotação.
+    Os preços vêm com duas casas implícitas e são divididos pelo fator de cotação. O mercado vem do manifesto
+    (`[ativos] mercado`), sem valor padrão aqui.
     """
     procurados = set(ativos)
     registros = []
@@ -41,6 +45,27 @@ def ler_cotahist(linhas: Iterable[str], ativos: Iterable[str], mercado: str = "0
     painel = pd.DataFrame(registros, columns=COLUNAS)
     painel["data"] = pd.to_datetime(painel["data"], format="%Y%m%d")
     return painel
+
+
+def ler_zips(caminhos: Iterable[Path], ativos: Iterable[str], mercado: str, codificacao: str) -> pd.DataFrame:
+    """Lê o único arquivo de texto de cada ZIP anual e devolve os registros em ordem de ativo e data.
+
+    Mercado e codificação vêm do manifesto (`[ativos] mercado`, `[dados] codificacao`), sem valor padrão aqui.
+
+    Os arquivos reais de 2021, 2022 e 2025 não vêm em ordem de data (lido em 03/11/2026); a ordenação é
+    estável e não descarta nada, de modo que chave repetida continua visível ao T0.
+    ZIP com mais de um arquivo para a execução: o layout da B3 prevê um arquivo por ano.
+    """
+    ativos = list(ativos)
+    partes = []
+    for caminho in caminhos:
+        with zipfile.ZipFile(caminho) as pacote:
+            nomes = pacote.namelist()
+            if len(nomes) != 1:
+                raise ValueError(f"{caminho} tem {len(nomes)} arquivos; esperado 1")
+            with pacote.open(nomes[0]) as bruto:
+                partes.append(ler_cotahist(io.TextIOWrapper(bruto, encoding=codificacao), ativos, mercado))
+    return pd.concat(partes).sort_values(["ativo", "data"], kind="stable", ignore_index=True)
 
 
 def conferir(painel: pd.DataFrame) -> dict[str, int]:

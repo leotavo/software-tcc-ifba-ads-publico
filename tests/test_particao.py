@@ -38,6 +38,7 @@ def _cortes(painel):
     return cortes
 
 
+@pytest.mark.rf("RF09")
 def test_janelas_semestrais_cobrem_o_periodo_sem_sobra():
     janelas = janelas_de_teste(2015, 2025, meses=6)
     assert len(janelas) == 22
@@ -47,12 +48,14 @@ def test_janelas_semestrais_cobrem_o_periodo_sem_sobra():
         assert inicio == fim + pd.Timedelta(days=1)
 
 
+@pytest.mark.rf("RF06", "RF09")
 def test_fim_do_rotulo_e_o_quinto_fechamento_do_proprio_ativo(painel):
     eqtl = painel[painel["ativo"] == "EQTL3"].reset_index(drop=True)
     assert eqtl.loc[0, "fim_rotulo"] == eqtl.loc[5, "data"]
     assert eqtl["fim_rotulo"].tail(5).isna().all()  # sem cinco fechamentos: sem rótulo
 
 
+@pytest.mark.rf("RF09")
 def test_t1_maior_fim_de_rotulo_do_treino_antes_do_teste(painel):
     for inicio, fim, limite in _cortes(painel):
         treino, teste = particionar(painel, inicio, fim, limite_rotulo=limite)
@@ -61,6 +64,7 @@ def test_t1_maior_fim_de_rotulo_do_treino_antes_do_teste(painel):
         assert painel.loc[teste, "data"].between(inicio, fim).all()
 
 
+@pytest.mark.rf("RF09")
 def test_t1_validacao_nao_le_rotulo_de_2015(painel):
     for inicio, fim in origens_de_validacao([2013, 2014]):
         treino, teste = particionar(painel, inicio, fim, limite_rotulo=TESTE_INICIO)
@@ -68,6 +72,7 @@ def test_t1_validacao_nao_le_rotulo_de_2015(painel):
         assert painel.loc[teste, "fim_rotulo"].max() < TESTE_INICIO
 
 
+@pytest.mark.rf("RF09")
 def test_t2_cinco_pregoes_antes_do_teste_fora_do_treino(painel):
     for inicio, fim, limite in _cortes(painel):
         treino, _ = particionar(painel, inicio, fim, limite_rotulo=limite)
@@ -79,6 +84,7 @@ def test_t2_cinco_pregoes_antes_do_teste_fora_do_treino(painel):
             assert sexto in no_treino  # a purga não tira mais do que precisa
 
 
+@pytest.mark.rf("RF09")
 def test_treino_contaminado_para_a_execucao(painel):
     inicio = pd.Timestamp("2016-01-01")
     contaminado = painel.index[painel["data"] < inicio]  # sem purga
