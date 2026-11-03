@@ -145,7 +145,7 @@ fator_provento = "1 - valor / fechamento com" # condicionado ao T-fator do pacot
 soma_por_data = "com" # proventos da mesma data "com" e da mesma classe somam antes do fator
 classe_provento = "ON se o codigo termina em 3; PN se em 4"
 jcp = "bruto"
-fonte_primaria = "coleta de 10/10/2026 (proventos-brutos/sessao-29)"
+fonte_primaria = "coleta de 10/10/2026 no portal de empresas listadas da B3 (dados/proventos_b3.csv)"
 capital = "eventos.csv" # desdobramentos, grupamentos e bonificações, com fonte; no git (03/11/2026, pacote 2)
 tolerancia_razao = 0.03 # razão abertura "ex" / fechamento "com" contra o fator do evento (03/11/2026, pacote 2)
 
