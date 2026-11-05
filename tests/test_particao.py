@@ -84,6 +84,12 @@ def test_t2_cinco_pregoes_antes_do_teste_fora_do_treino(painel):
             assert sexto in no_treino  # a purga não tira mais do que precisa
 
 
+@pytest.mark.rf("RF09", "RF12")
+def test_treino_vazio_para_a_execucao(painel):
+    with pytest.raises(ValueError, match="treino vazio"):
+        particionar(painel, painel["data"].min(), pd.Timestamp("2012-06-30"))
+
+
 @pytest.mark.rf("RF09")
 def test_treino_contaminado_para_a_execucao(painel):
     inicio = pd.Timestamp("2016-01-01")

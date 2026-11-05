@@ -1,10 +1,9 @@
 """Regressão do grupo 1 (R-1, R-2, R-3, R-7): números do texto contra as saídas gravadas de 28/09 e 02/10.
 
-O painel vem do leitor do produto (`dados.py`); o estado do dia vem da função `estados` da cópia fixada do script de
-28/09, que é o oráculo. O BOVA11 não tem evento no período (saída de 28/09, linha 3), então a série bruta basta.
-Divergência aqui é erro de código ou do texto, explicada antes da Fase 2.
-Por ora, R-1 a R-3 conferem só o leitor. No pacote 3, a troca é obrigatória: o estado passa a vir de `estado.py`, e um
-teste compara `estado.py` com a função `estados` do oráculo, data a data.
+O painel vem do leitor do produto (`dados.py`) e o estado do dia vem de `estado.py` (pacote 3). O oráculo é a função
+`estados` da cópia fixada do script de 28/09; um teste compara as duas data a data. O BOVA11 não tem evento no período
+(saída de 28/09, linha 3), então a série bruta basta. Divergência aqui é erro de código ou do texto, explicada antes da
+Fase 2.
 """
 
 import pandas as pd
@@ -12,14 +11,19 @@ import pytest
 
 from avaliacao import manifesto
 from avaliacao.dados import conferir
+from avaliacao.estado import ALTA, estado_do_dia
 
 
 @pytest.fixture(scope="module")
-def estado(painel_bruto, valores, original_28_09):
-    referencia = painel_bruto[painel_bruto["ativo"] == valores["ativos"]["referencia_estado"]]
-    assert original_28_09.JANELA_MEDIA == valores["estado"]["media_pregoes"]
-    datas = referencia["data"].dt.strftime("%Y%m%d").tolist()
-    return original_28_09.estados(datas, referencia["fechamento"].tolist())
+def referencia(painel_bruto, valores):
+    return painel_bruto[painel_bruto["ativo"] == valores["ativos"]["referencia_estado"]]
+
+
+@pytest.fixture(scope="module")
+def estado(referencia, valores):
+    """Estado do produto no formato do oráculo: {"aaaammdd": True se alta}, só nos dias com média completa."""
+    serie = estado_do_dia(referencia, valores["estado"]["media_pregoes"]).dropna()
+    return dict(zip(serie.index.strftime("%Y%m%d"), serie == ALTA, strict=True))
 
 
 def _dias(estado, inicio, fim):
@@ -60,6 +64,21 @@ def test_r7_seis_ativos_desde_2010_e_abev3_desde_novembro_de_2013(painel_bruto):
 def test_t0_passa_nos_arquivos_reais_sem_ausencias(painel_bruto):
     # Chave única, datas crescentes e preço positivo; desde a primeira data de cada ativo, nenhum pregão faltando.
     assert conferir(painel_bruto) == dict.fromkeys(sorted(painel_bruto["ativo"].unique()), 0)
+
+
+@pytest.mark.rf("RF01")
+def test_datas_unicas_por_ativo_no_leitor_do_produto(painel_bruto):
+    for ativo, datas in painel_bruto.groupby("ativo")["data"]:
+        assert datas.is_unique, ativo
+
+
+@pytest.mark.rf("RF08")
+def test_estado_do_produto_igual_ao_do_oraculo_data_a_data(referencia, valores, estado, original_28_09):
+    assert original_28_09.JANELA_MEDIA == valores["estado"]["media_pregoes"]
+    datas = referencia["data"].dt.strftime("%Y%m%d").tolist()
+    oraculo = original_28_09.estados(datas, referencia["fechamento"].tolist())
+    assert len(estado) == len(oraculo) == len(datas) - valores["estado"]["media_pregoes"] + 1
+    assert estado == oraculo
 
 
 @pytest.mark.rf("RF08")

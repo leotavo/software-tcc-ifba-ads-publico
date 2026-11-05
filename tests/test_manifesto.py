@@ -60,6 +60,19 @@ def test_fixa_o_que_mudaria_os_numeros():
 def test_sementes_valem_na_validacao_e_nas_replicas():
     assert MANIFESTO["sementes"]["fases"] == ["validacao", "teste", "replicas"]
     assert MANIFESTO["sementes"]["agregacao"] == "media das AB por semente"
+    por_janela = MANIFESTO["sementes"]["por_janela"]
+    assert (
+        por_janela
+        == "semente do manifesto + indice da janela de teste; na validacao, a semente do manifesto sem indice"
+    )
+
+
+@pytest.mark.rf("RF06", "RNF7")
+def test_alvo_fixa_horizonte_alta_minima_e_tolerancia():
+    alvo = MANIFESTO["alvo"]
+    assert alvo["horizonte_pregoes"] == 5
+    assert alvo["alta_minima"] == 0.02
+    assert alvo["tolerancia"] == 1e-9
 
 
 @pytest.mark.rf("RF02")

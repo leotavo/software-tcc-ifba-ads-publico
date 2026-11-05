@@ -68,6 +68,19 @@ def ler_zips(caminhos: Iterable[Path], ativos: Iterable[str], mercado: str, codi
     return pd.concat(partes).sort_values(["ativo", "data"], kind="stable", ignore_index=True)
 
 
+def conferir_series(painel: pd.DataFrame, colunas: Iterable[str]) -> None:
+    """Para a execução se, em algum ativo, as datas não são estritamente crescentes ou as `colunas` têm valor ausente.
+
+    É a conferência que alvo, atributos e estado fazem na entrada, para não depender de quem os chama ter rodado o T0.
+    """
+    for ativo, datas in painel.groupby("ativo", sort=False)["data"]:
+        if not datas.is_monotonic_increasing or datas.duplicated().any():
+            raise ValueError(f"datas não estritamente crescentes em {ativo}")
+    ausentes = [coluna for coluna in colunas if painel[coluna].isna().any()]
+    if ausentes:
+        raise ValueError(f"valor ausente em {ausentes}")
+
+
 def conferir(painel: pd.DataFrame) -> dict[str, int]:
     """T0: para a execução se os dados violam a chave, a ordem ou o sinal; devolve as ausências por ativo.
 
@@ -81,6 +94,6 @@ def conferir(painel: pd.DataFrame) -> dict[str, int]:
         if not datas.is_monotonic_increasing:
             raise ValueError(f"datas não crescentes em {ativo}")
     if not (painel[list(_PRECOS)] > 0).all().all():
-        raise ValueError("preço não positivo")
+        raise ValueError("preço não positivo ou ausente")
     calendario = pd.Index(painel["data"].unique())
     return {ativo: int((calendario >= datas.min()).sum()) - len(datas) for ativo, datas in por_ativo}
