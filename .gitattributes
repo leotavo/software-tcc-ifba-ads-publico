@@ -1,2 +1,5 @@
 # Cópias fixadas por SHA-256: bytes intactos, sem conversão de fim de linha.
 tests/ouro/original/*.py -text
+
+# Arquivo de eventos com SHA-256 nas previsões (RF11): mesmos bytes em qualquer máquina.
+eventos.csv -text
