@@ -9,7 +9,17 @@ import pytest
 
 from avaliacao import manifesto
 from avaliacao.atributos import colunas
-from avaliacao.execucao import COLUNAS_REGISTRO, colunas_estado, commit_limpo, prever_corte, registrar
+from avaliacao.execucao import (
+    COLUNAS_REGISTRO,
+    colunas_estado,
+    commit_limpo,
+    conferir_tag_do_manifesto,
+    ler_mensagem_da_tag,
+    mensagem_da_tag,
+    prever_corte,
+    previsoes_de_teste,
+    registrar,
+)
 
 VALORES = manifesto.carregar()
 ATRIBUTOS = colunas(VALORES["atributos"])
@@ -89,3 +99,84 @@ def test_g_so_linhas_elegiveis_chegam_ao_treino_e_a_avaliacao():
     assert datas.isdisjoint(plantados)
     assert len(previsoes) == (em_2013["rotulo"].notna() & ~em_2013["aquecimento"]).sum()
     assert fora == {"treino": 10, "avaliacao": 7}
+
+
+def _repo_com_remoto(tmp_path):
+    remoto, raiz = tmp_path / "remoto.git", tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", "--bare", str(remoto)], check=True)
+    raiz.mkdir()
+    _git(raiz, "init", "-q")
+    _git(raiz, "config", "user.email", "teste@exemplo")
+    _git(raiz, "config", "user.name", "teste")
+    (raiz / "manifesto.toml").write_text("[a]\nx = 1\n")
+    _git(raiz, "add", "manifesto.toml")
+    _git(raiz, "commit", "-q", "-m", "manifesto")
+    _git(raiz, "remote", "add", "origin", str(remoto))
+    return raiz
+
+
+@pytest.mark.rf("RNF7")
+def test_tag_do_manifesto_anotada_no_servidor_e_igual_ao_em_uso(tmp_path):
+    raiz = _repo_com_remoto(tmp_path)
+    mensagem = mensagem_da_tag(0.1, "a" * 64)
+    with pytest.raises(RuntimeError, match="não existe"):
+        conferir_tag_do_manifesto("manifesto-v1", raiz)
+    _git(raiz, "tag", "manifesto-v1")  # leve: não vale
+    with pytest.raises(RuntimeError, match="não existe"):
+        conferir_tag_do_manifesto("manifesto-v1", raiz)
+    _git(raiz, "tag", "-d", "manifesto-v1")
+    _git(raiz, "tag", "-a", "manifesto-v1", "-m", mensagem)
+    with pytest.raises(RuntimeError, match="não está no servidor"):
+        conferir_tag_do_manifesto("manifesto-v1", raiz)
+    _git(raiz, "push", "-q", "origin", "manifesto-v1")
+    tag = conferir_tag_do_manifesto("manifesto-v1", raiz)
+    assert len(tag["objeto"]) == len(tag["commit"]) == 40 and tag["objeto"] != tag["commit"]
+    assert (float(tag["C"]), tag["selecao_sha256"]) == (0.1, "a" * 64)
+    (raiz / "manifesto.toml").write_text("[a]\nx = 2\n")
+    with pytest.raises(RuntimeError, match="difere"):
+        conferir_tag_do_manifesto("manifesto-v1", raiz)
+
+
+@pytest.mark.rf("RNF7")
+def test_a4_tag_recriada_no_local_depois_do_push_para(tmp_path):
+    raiz = _repo_com_remoto(tmp_path)
+    _git(raiz, "tag", "-a", "manifesto-v1", "-m", mensagem_da_tag(0.1, "a" * 64))
+    _git(raiz, "push", "-q", "origin", "manifesto-v1")
+    _git(raiz, "tag", "-f", "-a", "manifesto-v1", "-m", mensagem_da_tag(1.0, "b" * 64))  # mesmo commit, outro objeto
+    with pytest.raises(RuntimeError, match="mesmo objeto"):
+        conferir_tag_do_manifesto("manifesto-v1", raiz)
+    _git(raiz, "commit", "-q", "--allow-empty", "-m", "outro")
+    _git(raiz, "tag", "-f", "-a", "manifesto-v1", "-m", mensagem_da_tag(0.1, "a" * 64))  # outro commit
+    with pytest.raises(RuntimeError, match="mesmo objeto"):
+        conferir_tag_do_manifesto("manifesto-v1", raiz)
+
+
+@pytest.mark.rf("RNF7")
+def test_mensagem_da_tag_ida_e_volta_e_sem_campos_para():
+    assert ler_mensagem_da_tag(mensagem_da_tag(0.01, "c" * 64)) == {"C": "0.01", "selecao_sha256": "c" * 64}
+    with pytest.raises(RuntimeError, match="sem C"):
+        ler_mensagem_da_tag("manifesto congelado\n")
+
+
+@pytest.mark.rf("RF09", "RF11", "RF12")
+def test_22_janelas_com_treino_crescente_e_a_mesma_configuracao():
+    gerador = np.random.default_rng(5)
+    datas = pd.bdate_range("2013-01-01", "2025-12-31")
+    painel = pd.DataFrame(gerador.normal(size=(len(datas), len(ATRIBUTOS))), columns=ATRIBUTOS)
+    painel.insert(0, "ativo", "LREN3")
+    painel.insert(1, "data", datas)
+    painel["fim_rotulo"] = painel["data"].shift(-5)
+    painel["rotulo"] = (painel[ATRIBUTOS[0]] + gerador.normal(0, 1, len(datas)) > 0).astype(float)
+    painel.loc[painel["fim_rotulo"].isna(), "rotulo"] = np.nan
+    painel["aquecimento"] = False
+    painel.loc[:33, "aquecimento"] = True
+    for nome in colunas_estado(VALORES):
+        painel[nome] = np.where(gerador.random(len(datas)) > 0.5, "alta", "baixa")
+    previsoes, fora = previsoes_de_teste(painel, 0.1, VALORES, {"eventos_sha256": "x"})
+    assert list(fora) == [f"J{i:02d}" for i in range(22)]
+    assert all(n == {"treino": 34, "avaliacao": 0} for n in fora.values())
+    assert set(previsoes["C"]) == {0.1}
+    assert previsoes["data"].min() >= "2015-01-01" and previsoes["data"].max() <= "2025-12-31"
+    assert previsoes["data"].is_unique  # cada dia de teste em uma janela só
+    elegiveis = painel[(painel["data"] >= "2015-01-01") & painel["rotulo"].notna()]
+    assert len(previsoes) == len(elegiveis)  # os cinco últimos dias, sem rótulo, ficam fora

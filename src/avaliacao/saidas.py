@@ -1,0 +1,99 @@
+"""Saídas da execução (RF16, RF29, RF30): tabela da medida, relatório e lista de SHA-256 dos arquivos gravados.
+
+Etapa B: recebe números já calculados; não treina e não importa `modelos`.
+"""
+
+import hashlib
+from pathlib import Path
+
+import pandas as pd
+
+# Colunas da tabela da medida (RF16, `3-1-desenho.tex`). Intervalos, descarte e desfecho são da Fase 3 (pacotes 10
+# e 11) e saem vazios até lá; amplitude e DP de d entre sementes só existem para árvore e Random Forest (Fase 2).
+COLUNAS_TABELA = [
+    "modelo",
+    "ativos",
+    "configuracao",
+    "ab_alta",
+    "ab_baixa",
+    "distancia_50_alta",
+    "distancia_50_baixa",
+    "d",
+    "intervalo_ab_alta",
+    "intervalo_ab_baixa",
+    "intervalo_d",
+    "descarte",
+    "desfecho",
+    "ativo_dias_alta",
+    "ativo_dias_baixa",
+    "taxa_base_alta",
+    "taxa_base_baixa",
+]
+PENDENTES = ["intervalo_ab_alta", "intervalo_ab_baixa", "intervalo_d", "descarte", "desfecho"]
+
+
+def tabela_medida(linhas: list[dict]) -> pd.DataFrame:
+    """Uma linha por modelo; para se faltar alguma coluna calculada ou sobrar alguma desconhecida."""
+    tabela = pd.DataFrame([{**dict.fromkeys(PENDENTES, ""), **linha} for linha in linhas])
+    if sorted(tabela.columns) != sorted(COLUNAS_TABELA):
+        raise ValueError(f"colunas da tabela {sorted(tabela.columns)}; esperado {sorted(COLUNAS_TABELA)}")
+    return tabela[COLUNAS_TABELA]
+
+
+def sha256_dos_arquivos(pasta: Path) -> str:
+    """Conteúdo de um `SHA256SUMS`: uma linha por arquivo da pasta, em ordem de nome."""
+    return "".join(
+        f"{hashlib.sha256(caminho.read_bytes()).hexdigest()}  {caminho.name}\n"
+        for caminho in sorted(pasta.iterdir())
+        if caminho.is_file() and caminho.name != "SHA256SUMS"
+    )
+
+
+def relatorio(campos: dict) -> str:
+    """Relatório da execução (RF29): *commit*, *tag*, versões, tempo, máquina, tentativas, o que ficou de fora."""
+    medida, parametro = campos["medida"], campos["parametro"]
+    linhas = [
+        f"# Relatório da execução — fase {campos['fase']}",
+        "",
+        "## Identificação",
+        "",
+        f"- *Commit*: `{campos['commit']}`",
+        f"- *Tag* do manifesto: `{campos['tag']}` (objeto `{campos['tag_objeto']}`)",
+        f"- Comando: `{campos['comando']}`",
+        f"- Início: {campos['inicio']}; fim: {campos['fim']}; duração: {campos['duracao']}",
+        f"- Máquina: {campos['maquina']}",
+        f"- Versões: {campos['versoes']}",
+        f"- SHA-256 de `eventos.csv`: `{campos['eventos_sha256']}`",
+        f"- SHA-256 de `proventos_b3.csv`: `{campos['proventos_sha256']}`",
+        "",
+        "## Escolha da configuração (RF13, RF30)",
+        "",
+        f"Tentativas avaliadas nesta fase: {campos['tentativas']} ({campos['modelo']}, {parametro} da grade).",
+        f"Escolhida: {parametro} = {campos['escolha']}, pela maior média simples da AB global de 2013 e 2014.",
+        f"Pela média das AB de cada tipo de dia, a escolha seria {parametro} = {campos['escolha_tipos']}.",
+        "",
+        campos["selecao_md"],
+        "",
+        "## Medida no teste (RF15)",
+        "",
+        f"Ativos: {campos['ativos']}. Janelas: {campos['janelas']}. Ativo-dias previstos: {campos['linhas_teste']}.",
+        f"AB nos dias de alta: {medida['ab_alta']:.4f}; nos de baixa: {medida['ab_baixa']:.4f}; "
+        f"d = {medida['d']:+.4f}.",
+        f"Ativo-dias: {medida['ativo_dias_alta']} de alta e {medida['ativo_dias_baixa']} de baixa; taxa-base de "
+        f'"sobe": {medida["taxa_base_alta"]:.4f} e {medida["taxa_base_baixa"]:.4f}.',
+        "",
+        "## Linhas de aquecimento fora (RF12)",
+        "",
+        "Por corte, treino/avaliação: "
+        + "; ".join(f"{j}={n['treino']}/{n['avaliacao']}" for j, n in campos["aquecimento"].items()),
+        "",
+        "## O que ficou de fora nesta fase",
+        "",
+        *(f"- {item}" for item in campos["fora"]),
+        "",
+        "## Vieses não testados",
+        "",
+        *(f"- {item}" for item in campos["vieses"]),
+        "",
+    ]
+    return "\n".join(linhas)

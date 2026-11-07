@@ -1,15 +1,14 @@
-"""Execução da fatia R1: painel da LREN3 ajustada, previsões no esquema do RF11 e registro em `execucoes.tsv` (G2).
+"""Peças da execução da fatia R1 (comando: `python -m avaliacao`): painel da LREN3 ajustada, previsões no esquema
+do RF11 e registro em `execucoes.tsv` (G2).
 
 A primeira rodada é o ensaio nas validações de 2013 e 2014. A série é cortada antes de 2015 antes do ajuste por
 eventos, do rótulo, dos atributos e do estado: nenhum número do ensaio é calculado com preço do período de teste.
 """
 
-import argparse
 import csv
-import hashlib
 import platform
+import re
 import subprocess
-from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 
@@ -22,7 +21,7 @@ from avaliacao.dados import conferir, ler_zips
 from avaliacao.estado import estado_do_dia
 from avaliacao.eventos import ajustar, fatores, ler_capital, ler_proventos, pendentes
 from avaliacao.modelos import linhas_elegiveis, prever, treinar_janela
-from avaliacao.particao import origens_de_validacao, particionar
+from avaliacao.particao import janelas_de_teste, origens_de_validacao, particionar
 
 ATIVO = "LREN3"  # fatia R1; os outros ativos entram na Fase 2
 MODELO = "logistica"
@@ -150,6 +149,66 @@ def ensaio_validacao(valores: dict) -> tuple[pd.DataFrame, dict[str, dict[str, i
     return pd.concat(partes, ignore_index=True), aquecimento
 
 
+def previsoes_de_teste(
+    painel: pd.DataFrame, C: float, valores: dict, referencias: dict[str, str]
+) -> tuple[pd.DataFrame, dict[str, dict[str, int]]]:
+    """Previsões da logística nas 22 janelas de teste, com o C escolhido nas validações (`J00` a `J21`).
+
+    Cada janela treina de novo, com todo o passado purgado (treino crescente), e a mesma configuração.
+    """
+    periodos = valores["periodos"]
+    cortes = janelas_de_teste(periodos["teste_inicio"], periodos["ano_fim"], periodos["janela_meses"])
+    partes, aquecimento = [], {}
+    for indice, corte in enumerate(cortes):
+        janela = f"J{indice:02d}"
+        previsoes, aquecimento[janela] = prever_corte(painel, corte, None, janela, C, valores, referencias)
+        partes.append(previsoes)
+    return pd.concat(partes, ignore_index=True), aquecimento
+
+
+def mensagem_da_tag(C: float, selecao_sha256: str) -> str:
+    """Mensagem da *tag* do manifesto: o C escolhido e o SHA-256 do `selecao.csv` que o escolheu (A3, pacote 5).
+
+    A *tag* é criada depois da execução `--ate-selecao`, com esta mensagem; assim o git prova que o C existia antes
+    das 22 janelas, e a execução completa para se recalcular outro C ou outra seleção.
+    """
+    titulo = "Manifesto congelado antes de 2015 em diante (ADR-0013, §6e, f)"
+    return f"{titulo}\n\nC = {C!r}\nselecao_sha256 = {selecao_sha256}\n"
+
+
+def ler_mensagem_da_tag(mensagem: str) -> dict[str, str]:
+    """Os campos `C` e `selecao_sha256` da mensagem; para se faltar algum."""
+    campos = dict(re.findall(r"^(C|selecao_sha256) = (\S+)$", mensagem, flags=re.MULTILINE))
+    if set(campos) != {"C", "selecao_sha256"}:
+        raise RuntimeError(f"mensagem da tag sem C e selecao_sha256: {mensagem!r}")
+    return campos
+
+
+def conferir_tag_do_manifesto(tag: str, raiz: Path = manifesto.RAIZ, remoto: str = "origin") -> dict[str, str]:
+    """Para a execução sobre 2015 em diante sem a *tag* anotada do manifesto no servidor (ADR-0013, §6e, acréscimo f).
+
+    Exige: a *tag* existe e é anotada; o servidor tem a mesma *tag*, com o mesmo objeto e o mesmo *commit* apontado;
+    o `manifesto.toml` em uso é igual ao da *tag*; a mensagem traz o C e o SHA-256 da seleção. Devolve o objeto, o
+    *commit* e esses dois campos, que vão para o relatório e para a conferência da escolha.
+    """
+
+    def git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "-C", str(raiz), *args], capture_output=True, text=True, check=check)
+
+    if git("cat-file", "-t", tag, check=False).stdout.strip() != "tag":
+        raise RuntimeError(f"a tag anotada {tag} não existe; ela vem antes de rodar 2015 em diante (RNF7)")
+    objeto = git("rev-parse", tag).stdout.strip()
+    apontado = git("rev-parse", f"{tag}^{{}}").stdout.strip()
+    saida = git("ls-remote", "--tags", remoto, f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}").stdout
+    remota = {ref: sha for sha, ref in (linha.split("\t") for linha in saida.splitlines())}
+    if remota.get(f"refs/tags/{tag}") != objeto or remota.get(f"refs/tags/{tag}^{{}}") != apontado:
+        raise RuntimeError(f"a tag {tag} não está no servidor ({remoto}) com o mesmo objeto e o mesmo commit")
+    if git("diff", "--quiet", tag, "--", manifesto.CAMINHO.name, check=False).returncode != 0:
+        raise RuntimeError(f"manifesto.toml difere do da tag {tag}")
+    campos = ler_mensagem_da_tag(git("tag", "-l", "--format=%(contents)", tag).stdout)
+    return {"objeto": objeto, "commit": apontado, **campos}
+
+
 def commit_limpo(raiz: Path = manifesto.RAIZ) -> str:
     """Hash curto do commit em uso; para a execução se há mudança fora de commit (G2).
 
@@ -179,38 +238,3 @@ def registrar(linha: dict, caminho: Path = REGISTRO) -> None:
         if novo:
             escritor.writeheader()
         escritor.writerow(linha)
-
-
-def main(argumentos: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Execução da fatia R1 (LREN3 x logística).")
-    parser.add_argument("--ensaio", action="store_true", required=True, help="validações de 2013 e 2014 (pacote 4)")
-    parser.parse_args(argumentos)
-    commit = commit_limpo()
-    valores = manifesto.carregar()
-    inicio = datetime.now().astimezone()
-    previsoes, aquecimento = ensaio_validacao(valores)
-    SAIDAS.mkdir(exist_ok=True)
-    saida = SAIDAS / f"previsoes-ensaio-2013-2014-{inicio:%Y%m%dT%H%M%S}-{commit}.csv"
-    previsoes.to_csv(saida, index=False, lineterminator="\n")
-    registrar(
-        {
-            "inicio": inicio.isoformat(timespec="seconds"),
-            "fim": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "commit": commit,
-            "comando": "python -m avaliacao.execucao --ensaio",
-            "cortes": ",".join(aquecimento),
-            "linhas": len(previsoes),
-            "aquecimento_fora": ";".join(f"{j}={n['treino']}/{n['avaliacao']}" for j, n in aquecimento.items()),
-            "eventos_sha256": previsoes["eventos_sha256"].iloc[0],
-            "proventos_sha256": previsoes["proventos_sha256"].iloc[0],
-            "saida": saida.relative_to(manifesto.RAIZ).as_posix(),
-            "saida_sha256": hashlib.sha256(saida.read_bytes()).hexdigest(),
-            "versoes": versoes(),
-            "maquina": f"{platform.node()}; {platform.platform()}; {platform.processor()}",
-        }
-    )
-    print(f"{len(previsoes)} previsões em {saida.name}")
-
-
-if __name__ == "__main__":
-    main()

@@ -14,6 +14,7 @@ no manifesto):
 
 ```bash
 python -m pip install --require-hashes -r requirements.lock
+python -m pip install --no-deps -e .
 python -m pytest
 ruff check .
 ```
@@ -48,24 +49,61 @@ ao bruto.
 - **Dado inválido para.** Fechamento ausente ou datas fora de ordem param o rótulo, os atributos e o estado, sem
   depender de o T0 ter rodado antes.
 
-## Ensaio da fatia R1
+## Comando único (fatia R1)
+
+A fase 1 roda em duas execuções, com a *tag* do manifesto entre elas:
 
 ```bash
-python -m avaliacao.execucao --ensaio
+python -m avaliacao --fase 1 --ate-selecao
 ```
 
-Treina a regressão logística nas validações de 2013 e 2014, com as três tentativas de C, e grava as previsões em
-`saidas/` (fora do git), com o início da execução e o *commit* no nome do arquivo. A série é cortada antes de 2015 antes
-do ajuste por eventos: nenhum número do ensaio usa preço do período de teste, e um teste confere que o painel inteiro
-daria as mesmas previsões. A partição só corta por data e purga; quem decide que linha entra no treino e na avaliação é
-uma função só (`linhas_elegiveis`: rótulo presente e fora do aquecimento).
+Faça o *commit* da linha nova de `execucoes.tsv` e crie a *tag* anotada com a mensagem gravada pela execução, depois
+envie-a ao servidor:
 
-A execução para se algum evento de `eventos.csv` estiver com `conferido = nao` e se houver código fora de *commit*
-(arquivo alterado ou novo fora do `.gitignore`, menos o próprio `execucoes.tsv`). Cada execução acrescenta uma linha a
-`execucoes.tsv` (no git), com início, fim, *commit*, comando, cortes, linhas, aquecimento tirado, SHA-256 de
-`eventos.csv`, de `proventos_b3.csv` e da saída, versões e máquina. Nenhuma linha é apagada: um conserto é um *commit*
-novo e uma linha nova. `eventos.csv` fica sem conversão de fim de linha (`.gitattributes`), para o SHA-256 ser o mesmo
-em qualquer máquina.
+```bash
+git tag -a manifesto-v1 -F saidas/fase1-<início>-<commit>/mensagem-tag.txt
+```
+
+```bash
+git push origin manifesto-v1
+```
+
+```bash
+python -m avaliacao --fase 1
+```
+
+**Primeira execução (`--ate-selecao`).** Treina a regressão logística nas validações de 2013 e 2014, com as três
+tentativas de C, e escolhe a de maior média simples da AB global das duas validações (a AB do ano, sobre todos os dias
+juntos), com empate pela ordem da grade (RF13). Nenhum rótulo, atributo, estado ou previsão da escolha usa preço de 2015
+em diante: a série é cortada antes do ajuste por eventos. Os 16 ZIPs, porém, são conferidos por inteiro (SHA-256 e T0)
+antes do corte. Depois da escolha, e sem poder pará-la, sai a verificação do RF24: a média das AB dos dois tipos de dia
+daria a mesma configuração? Se um tipo de dia fica sem uma das classes, ela sai indefinida, com o motivo. A execução
+grava `mensagem-tag.txt`, com o C e o SHA-256 do `selecao.csv`.
+
+**Segunda execução.** Antes de qualquer cálculo, confere a *tag* `manifesto-v1`: anotada; no servidor com o mesmo objeto
+e o mesmo *commit*; `manifesto.toml` igual ao dela; mensagem com C e SHA-256 da seleção. Refaz a escolha e para se o C
+ou o `selecao.csv` diferirem dos da mensagem. Só então monta o painel inteiro e roda as 22 janelas de teste com o C
+escolhido, a medida por tipo de dia (AB nos dias de alta, AB nos de baixa e *d* = baixa − alta, na matriz conjunta), a
+tabela de uma linha e o relatório. Assim, o git prova que o C existia antes de qualquer previsão do teste.
+
+Cada execução grava a pasta `saidas/fase1-<início>-<commit>/` (`previsoes-validacao.csv`, `selecao.csv`,
+`mensagem-tag.txt` ou `previsoes-teste.csv`, `tabela-medida.csv` e `relatorio-execucao.md`, e `SHA256SUMS`) e uma linha
+em `execucoes.tsv`, que aponta para o `SHA256SUMS`. A pasta nunca é sobrescrita.
+
+**Forma da tabela.** As AB e as distâncias a 50% ficam em fração (×100 dá pontos) e a distância tem sinal (negativa
+abaixo do acaso). Ativo-dias e taxa-base de cada tipo de dia são colunas no CSV; no `.tex` da Fase 3, viram as duas linhas
+a mais que o texto descreve, com pontos em duas casas e o *commit* no rodapé. Intervalos, descarte e desfecho saem vazios
+até a Fase 3.
+
+**Travas.** A execução para se algum evento de `eventos.csv` estiver com `conferido = nao`, se houver código fora de
+*commit* (arquivo alterado ou novo fora do `.gitignore`, menos o próprio `execucoes.tsv`) ou se as previsões de validação
+não trouxerem exatamente os anos de `[periodos] validacao`. A partição só corta por data e purga; quem decide que linha
+entra no treino e na avaliação é uma função só (`linhas_elegiveis`: rótulo presente e fora do aquecimento). Cada linha de
+`execucoes.tsv` traz início, fim, *commit*, comando, cortes, linhas, aquecimento tirado, SHA-256 de `eventos.csv`, de
+`proventos_b3.csv` e da saída, versões e máquina. Nenhuma linha é apagada: um conserto é um *commit* novo e uma linha
+nova. `eventos.csv` fica sem conversão de fim de linha (`.gitattributes`), para o SHA-256 ser o mesmo em qualquer
+máquina. O ensaio de 07/11/2026 (pacote 4) rodou com o comando anterior, `python -m avaliacao.execucao --ensaio`,
+retirado no pacote 5; a linha dele fica em `execucoes.tsv`.
 
 ## Regressão (`tests/ouro/`)
 
@@ -82,7 +120,7 @@ atributos de dias anteriores. O oráculo é uma cópia fixada por SHA-256 do scr
 | Fatia | Saída | Situação |
 |---|---|---|
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
-| R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014 |
+| R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014; medida, escolha de C, tabela de uma linha, relatório e comando único (falta a execução sobre as 22 janelas, depois da *tag* do manifesto) |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | — |
 | R3 | Tabela 1 com intervalo e desfecho | — |
 
