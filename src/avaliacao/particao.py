@@ -24,19 +24,19 @@ def particionar(
     fim: pd.Timestamp,
     limite_rotulo: pd.Timestamp | None = None,
 ) -> tuple[pd.Index, pd.Index]:
-    """Índices de treino e de avaliação de um corte.
+    """Índices de treino e de avaliação de um corte, só por data e purga.
 
-    Treino: dias rotulados antes de `inicio` cujo fim de rótulo também vem antes de `inicio` (purga).
-    Avaliação: dias rotulados entre `inicio` e `fim`; na validação, só os de fim de rótulo antes de
-    `limite_rotulo`, para a seleção não ler preços do período de teste. Treino vazio para a execução: é erro de
-    dados ou de corte, e um modelo sem treino não tem previsão a dar.
+    Treino: dias antes de `inicio` cujo fim de rótulo também vem antes de `inicio` (purga); dia sem fim de rótulo
+    nunca passa nessa comparação. Avaliação: dias entre `inicio` e `fim`; na validação, só os de fim de rótulo antes
+    de `limite_rotulo`, para a seleção não ler preços do período de teste. Que linhas entram de fato no treino e na
+    avaliação é decisão de `modelos.linhas_elegiveis`, a única regra de elegibilidade. Treino vazio para a execução:
+    é erro de dados ou de corte, e um modelo sem treino não tem previsão a dar.
     """
     fim_rotulo = painel["fim_rotulo"]
-    rotulado = fim_rotulo.notna()
-    treino = painel.index[rotulado & (painel["data"] < inicio) & (fim_rotulo < inicio)]
+    treino = painel.index[(painel["data"] < inicio) & (fim_rotulo < inicio)]
     if treino.empty:
         raise ValueError(f"treino vazio no corte que começa em {inicio.date()}")
-    avaliacao = rotulado & painel["data"].between(inicio, fim)
+    avaliacao = painel["data"].between(inicio, fim)
     if limite_rotulo is not None:
         avaliacao &= fim_rotulo < limite_rotulo
     conferir_sem_vazamento(painel, treino, inicio)

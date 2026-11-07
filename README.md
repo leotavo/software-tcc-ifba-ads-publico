@@ -48,6 +48,25 @@ ao bruto.
 - **Dado inválido para.** Fechamento ausente ou datas fora de ordem param o rótulo, os atributos e o estado, sem
   depender de o T0 ter rodado antes.
 
+## Ensaio da fatia R1
+
+```bash
+python -m avaliacao.execucao --ensaio
+```
+
+Treina a regressão logística nas validações de 2013 e 2014, com as três tentativas de C, e grava as previsões em
+`saidas/` (fora do git), com o início da execução e o *commit* no nome do arquivo. A série é cortada antes de 2015 antes
+do ajuste por eventos: nenhum número do ensaio usa preço do período de teste, e um teste confere que o painel inteiro
+daria as mesmas previsões. A partição só corta por data e purga; quem decide que linha entra no treino e na avaliação é
+uma função só (`linhas_elegiveis`: rótulo presente e fora do aquecimento).
+
+A execução para se algum evento de `eventos.csv` estiver com `conferido = nao` e se houver código fora de *commit*
+(arquivo alterado ou novo fora do `.gitignore`, menos o próprio `execucoes.tsv`). Cada execução acrescenta uma linha a
+`execucoes.tsv` (no git), com início, fim, *commit*, comando, cortes, linhas, aquecimento tirado, SHA-256 de
+`eventos.csv`, de `proventos_b3.csv` e da saída, versões e máquina. Nenhuma linha é apagada: um conserto é um *commit*
+novo e uma linha nova. `eventos.csv` fica sem conversão de fim de linha (`.gitattributes`), para o SHA-256 ser o mesmo
+em qualquer máquina.
+
 ## Regressão (`tests/ouro/`)
 
 Confere o leitor e o estado do dia contra números já publicados no texto (R-1, R-2, R-3 e R-7), o fechamento "com" dos
@@ -63,7 +82,7 @@ atributos de dias anteriores. O oráculo é uma cópia fixada por SHA-256 do scr
 | Fatia | Saída | Situação |
 |---|---|---|
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
-| R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6 |
+| R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014 |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | — |
 | R3 | Tabela 1 com intervalo e desfecho | — |
 
