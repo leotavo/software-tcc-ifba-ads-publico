@@ -5,3 +5,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
+
+# Previsões e demais saídas da execução; o que vai para a tag depende dos termos de uso da B3 (G4).
+saidas/
