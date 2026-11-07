@@ -8,8 +8,8 @@ valer `dados.py`.
 
 Segunda execução (pacote 6a; crítica do 6a, A7): grava a conciliação de eventos dos sete ativos em `tests/ouro/`,
 fora do produto: `mudancas.csv` (toda mudança de DISMES, com a situação), `descartes.csv`, `mudancas-sem-salto.csv` e
-`listados.csv`, mais `conciliacao-pendencias.txt` com a mensagem da execução parada. Só a ITSA4 pode parar
-(`PENDENTES_CONCILIACAO`, a pendência registrada no A5); outro ativo que pare derruba o script.
+`listados.csv`, mais `conciliacao-pendencias.txt` com a mensagem da execução parada. Só os ativos de
+`PENDENTES_CONCILIACAO` podem parar (vazio desde 07/11/2026); outro ativo que pare derruba o script.
 
 Uso, na raiz do repositório: python tests/ouro/gerar_ouro.py
 """
@@ -41,7 +41,7 @@ from avaliacao.eventos import (  # noqa: E402
 
 SAIDA = PASTA / "diferenca-filtro.txt"
 ACOES = ["ABEV3", "EQTL3", "ITSA4", "LREN3", "PETR4", "TOTS3"]
-PENDENTES_CONCILIACAO = {"ITSA4"}  # pendências do autor de 07/11/2026 (ITSA4 2012 e 2018); crítica do 6a, A5
+PENDENTES_CONCILIACAO: set[str] = set()  # ativos que podem parar; vazio desde 07/11/2026 (crítica do 6a, A5)
 LIMITACAO_SEM_SALTO = (
     "# Mudancas de DISMES com salto abaixo de 3%, sem provento e sem documento, nao lidas uma a uma (B2, item 6).\n"
     "# Limite do salto, tolerancia e criterio de descarte foram escolhidos depois de ver estes dados (painel 86).\n"

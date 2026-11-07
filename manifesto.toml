@@ -155,7 +155,14 @@ tolerancia_razao = 0.03 # razão abertura "ex" / fechamento "com" contra o fator
 # Pacote 6a (07/11/2026, ADR-0014 do repositório do texto): campos acrescentados; nenhum valor acima mudou.
 tipos_provento = ["DIVIDENDO", "JRS CAP PROPRIO", "RENDIMENTO", "REST CAP DIN"] # lista fechada; outro tipo para a execução
 tipos_listados = ["RENDIMENTO", "REST CAP DIN"] # entram como dividendo, sem conferência no RI; listados em tests/ouro/listados.csv, tabela no relatório no pacote 9
-repetidos_somam = [] # grupos repetidos que são parcelas reais: "ATIVO dd/mm/aaaa valor TIPO" (mesmo ativo, classe, data com, valor e tipo), decididos contra o aviso aos acionistas
+repetidos_somam = [ # parcelas reais, conferidas em 07/11/2026 contra a companhia (fontes na crítica do 6a, seção "Pendências")
+    "EQTL3 19/03/2012 0,15333333333 DIVIDENDO", # RI Equatorial, Histórico de Dividendos: R$ 0,46 = 3 parcelas de 0,1533
+    "EQTL3 30/04/2013 0,085 DIVIDENDO", # RI Equatorial, Histórico de Dividendos: R$ 0,17 = 2 x 0,085
+    "ITSA4 28/02/2025 0,0235295 JRS CAP PROPRIO", # RI Itaúsa, Histórico Completo: JCP do 4º tri de 2024 e do 1º tri de 2025, mesma posição
+    "PETR4 25/04/2024 0,55015787 DIVIDENDO", # Petrobras, 25/04/2024: "em duas parcelas iguais nos meses de maio e junho"
+    "PETR4 02/05/2024 0,84962838 DIVIDENDO", # idem, parcela extraordinária
+    "PETR4 16/04/2025 0,35477261 DIVIDENDO", # Petrobras, 26/02/2025: R$ 0,70954522 em duas parcelas de 0,35477261
+]
 repetidos_unicos = [] # grupos repetidos que são repetição da coleta (contam uma vez); grupo da série fora das duas listas para a execução; chave órfã ou nas duas listas também para
 limite_salto = 0.03
 salto = "abertura do primeiro pregao ex / fechamento do ultimo dia com - 1"
@@ -165,7 +172,7 @@ descarte = "candidata sem linha em eventos.csv, fora do portal, com |residuo - r
 emissoras_portal = ["ABEV", "EQTL", "ITSA", "LREN", "PETR", "TOTS"] # consultadas em 07/11/2026, HTTP 200; ABEV com zero stockDividends (coleta_p6.log.tsv, repositório do texto)
 rotulos_percentuais = ["BONIFICACAO", "DESDOBRAMENTO"] # factor em percentual acrescido: acoes depois / antes = 1 + factor / 100 (400 = 1 para 5)
 tolerancia_portal = 1e-6 # razão de ações do portal contra a de eventos.csv (relativa); acima disso para a execução
-notas_dismes = {} # "ATIVO dd/mm/aaaa" = motivo: DISMES que pula mais de um número sem provento e evento juntos
+notas_dismes = { "ITSA4 26/04/2012" = "bonificacao de 10% e subscricao de 0,012135 acao a R$ 8,50 por acao na mesma posicao (RI Itausa, Historico Completo); a subscricao fica sem ajuste: efeito teorico de 0,15%, abaixo da tolerancia" } # DISMES que pula mais de um número sem provento e evento juntos
 cisao_isenta_razao = true # a cisão fura a tolerância da razão (+6,57% na EQTL3 com o fator 0,591); é o quarto tipo de evento de capital
 
 [eventos.rotulos_portal] # rótulo do portal -> tipo de eventos.csv; rótulo fora daqui, no ISIN do ativo, para a execução

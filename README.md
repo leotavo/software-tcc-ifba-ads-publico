@@ -117,10 +117,12 @@ só em `[estudo] tag` (hoje `manifesto-v2`), que vem antes de qualquer execuçã
 (a LREN3 não tem linha repetida nem tipo listado), mas a reprodução muda de bytes: o SHA-256 de `eventos.csv` registrado
 em `execucoes.tsv` passou de `81cc8f…` para `20950a…`, e o arquivo do portal passa a ser exigido em toda execução.
 
-**Pendências do 6a (07/11/2026, dono: o autor).** A conciliação para na ITSA4 (30/05/2018 sem documento; DISMES que pula
-dois em 26/04/2012 e 30/05/2018), em seis grupos de linhas repetidas da coleta (EQTL3, ITSA4 e PETR4, a decidir contra
-o aviso aos acionistas) e nos 14 eventos novos com `conferido = nao`. O teste `test_o_6a_fecha_nos_sete_ativos` fica
-`xfail(strict=True)` até elas fecharem; o pacote 7 não abre antes.
+**Estado do 6a (07/11/2026).** A conciliação fecha nos sete ativos desde 07/11/2026: a ITSA4 de
+30/05/2018 é uma bonificação de 10%, o DISMES que pula dois na ITSA4 em 26/04/2012 é bonificação mais subscrição
+(`notas_dismes`) e os seis grupos de linhas repetidas são parcelas reais (`repetidos_somam`), cada um com a fonte da
+companhia anotada no manifesto. Os 15 eventos novos do `eventos.csv` foram conferidos em 07/11/2026 contra os
+documentos (data de posição, data ex no COTAHIST e proporção) e estão com `conferido = sim`; o teste
+`test_o_6a_fecha_nos_sete_ativos` deixou de ser `xfail`. Falta a *tag* `manifesto-v2` antes de rodar a Fase 1 de novo.
 
 ## Regressão (`tests/ouro/`)
 
