@@ -9,7 +9,10 @@ from pathlib import Path
 
 import pandas as pd
 
-TIPOS_CAPITAL = {"desdobramento", "grupamento", "bonificacao"}
+TIPOS_CAPITAL = {"desdobramento", "grupamento", "bonificacao", "cisao"}  # cisão: fator do manifesto (pacote 6a)
+# Colunas que definem um grupo de linhas repetidas da coleta de proventos (crítica do 6a, A1): a data de aprovação
+# e as demais colunas não contam, porque o portal repete o mesmo provento com outra data de aprovação.
+CHAVE_GRUPO = ["ticker", "typeStock", "lastDatePriorEx", "valueCash", "corporateAction"]
 COLUNAS_CAPITAL = [
     "ativo",
     "tipo",
@@ -40,29 +43,99 @@ def classe(codigo: str) -> str:
         raise ValueError(f"{codigo}: classe da ação não definida no manifesto") from None
 
 
-def ler_proventos(caminho: Path, ativo: str) -> pd.DataFrame:
+def chave_repetido(ativo: str, data_com: str, valor: str, tipo: str) -> str:
+    """Nome de um grupo de linhas repetidas da coleta, como o manifesto o escreve: "ATIVO dd/mm/aaaa valor TIPO"."""
+    return f"{ativo} {data_com} {valor} {tipo}"
+
+
+def _chaves(linhas: pd.DataFrame) -> pd.Series:
+    return pd.Series(
+        [
+            chave_repetido(a, d, v, t)
+            for a, d, v, t in zip(
+                linhas["ticker"], linhas["lastDatePriorEx"], linhas["valueCash"], linhas["corporateAction"], strict=True
+            )
+        ],
+        index=linhas.index,
+        dtype=object,
+    )
+
+
+def conferir_regras(caminho_proventos: Path, caminho_capital: Path, regras: dict) -> None:
+    """Para a execução se uma regra do manifesto não aponta para nada (crítica do 6a, A11).
+
+    Confere: toda chave de `repetidos_somam` e `repetidos_unicos` é um grupo de linhas repetidas da coleta (na classe
+    do ativo); nenhuma chave está nas duas listas; toda cisão de `[eventos.cisao]` tem linha de cisão em `eventos.csv`
+    com o mesmo último dia "com".
+    """
+    bruto = pd.read_csv(caminho_proventos, dtype=str, keep_default_na=False)
+    da_classe = bruto[[tp == classe(tk) for tk, tp in zip(bruto["ticker"], bruto["typeStock"], strict=True)]]
+    grupos = set(_chaves(da_classe[da_classe.duplicated(CHAVE_GRUPO, keep=False)]))
+    somam, unicos = set(regras["repetidos_somam"]), set(regras["repetidos_unicos"])
+    problemas = [f"chave nas duas listas de repetidos: {c}" for c in sorted(somam & unicos)]
+    problemas += [f"chave de repetido sem grupo na coleta: {c}" for c in sorted((somam | unicos) - grupos)]
+    capital = pd.read_csv(caminho_capital, dtype=str, keep_default_na=False)
+    for ativo, regra in regras["cisao"].items():
+        linha = capital[(capital["ativo"] == ativo) & (capital["tipo"] == "cisao")]
+        if (linha["data_com"] != regra["data_com"]).all():
+            problemas.append(f"cisão de {ativo} em {regra['data_com']} no manifesto sem linha em eventos.csv")
+    if problemas:
+        raise ValueError("regras do manifesto sem correspondência:\n  " + "\n  ".join(problemas))
+
+
+def ler_proventos(caminho: Path, ativo: str, regras: dict | None = None) -> pd.DataFrame:
     """Proventos em dinheiro da classe do ativo, somados por último dia "com"; valor bruto por ação.
 
-    Lê a coleta do portal da B3 (`[dados] proventos`). Dividendo, JCP e os demais tipos entram todos; o JCP fica
-    bruto (`[eventos] jcp`). O portal dá alguns valores por lote de mil ações (`quotedPerShares`); aqui eles viram
-    valor por ação. Ativo sem nenhuma linha na coleta para a execução: código errado não vira "sem proventos".
+    Lê a coleta do portal da B3 (`[dados] proventos`). O JCP fica bruto (`[eventos] jcp`). O portal dá alguns valores
+    por lote de mil ações (`quotedPerShares`); aqui eles viram valor por ação. Ativo sem nenhuma linha na coleta para
+    a execução: código errado não vira "sem proventos".
+
+    Com `regras` (a seção `[eventos]` do manifesto, pacote 6a): tipo fora de `tipos_provento` para a execução; a
+    coluna `listado` marca as datas com tipo de `tipos_listados`; um grupo de linhas idênticas soma tudo se está em
+    `repetidos_somam`, conta uma vez se está em `repetidos_unicos` e, fora das duas listas, marca a data em
+    `repetido_pendente` (o `fatores` para a execução se a data cai dentro da série). Grupo = mesmas colunas de
+    `CHAVE_GRUPO`, qualquer que seja o resto da linha.
     """
-    bruto = pd.read_csv(caminho, dtype=str)
+    bruto = pd.read_csv(caminho, dtype=str, keep_default_na=False)
     linhas = bruto[(bruto["ticker"] == ativo) & (bruto["typeStock"] == classe(ativo))]
     if linhas.empty:
         raise ValueError(f"{caminho}: nenhum provento de {ativo} na classe {classe(ativo)}")
+    pendente = pd.Series(False, index=linhas.index)
+    if regras is not None:
+        fora = set(linhas["corporateAction"]) - set(regras["tipos_provento"])
+        if fora:
+            raise ValueError(f"{caminho}: tipo de provento fora da lista do manifesto em {ativo}: {sorted(fora)}")
+        repetida = linhas.duplicated(CHAVE_GRUPO, keep=False)
+        chaves = _chaves(linhas)
+        unicos = chaves.isin(regras["repetidos_unicos"])
+        somam = chaves.isin(regras["repetidos_somam"])
+        sobra = repetida & unicos & linhas.duplicated(CHAVE_GRUPO, keep="first")
+        pendente = repetida & ~unicos & ~somam
+        linhas, pendente = linhas[~sobra], pendente[~sobra]
     valor = linhas["valueCash"].str.replace(",", ".").astype(float) / linhas["quotedPerShares"].astype(int)
-    proventos = pd.DataFrame({"data_com": _data(linhas["lastDatePriorEx"]), "valor": valor})
-    return proventos.groupby("data_com", as_index=False)["valor"].sum()
+    listados = set(regras["tipos_listados"]) if regras is not None else set()
+    proventos = pd.DataFrame(
+        {
+            "data_com": _data(linhas["lastDatePriorEx"]),
+            "valor": valor,
+            "listado": linhas["corporateAction"].isin(listados),
+            "repetido_pendente": pendente,
+        }
+    )
+    return proventos.groupby("data_com", as_index=False).agg(
+        valor=("valor", "sum"), listado=("listado", "any"), repetido_pendente=("repetido_pendente", "any")
+    )
 
 
-def ler_capital(caminho: Path, ativo: str) -> pd.DataFrame:
+def ler_capital(caminho: Path, ativo: str, cisoes: dict | None = None) -> pd.DataFrame:
     """Desdobramentos, grupamentos e bonificações do ativo, com o fator tirado da razão de ações.
 
     Fator = ações antes / ações depois: 1 para 5 dá 0,2; bonificação de 10% (10 para 11) dá 10/11; grupamento de
     10 para 1 dá 10. Toda linha precisa de fonte e documento (RF03); `conferido` diz se o autor abriu o documento.
     O arquivo inteiro é conferido, não só as linhas do ativo pedido: a execução para com linha repetida, ações não
     positivas, fator na direção errada para o tipo, espaço no ativo ou no tipo, ou `conferido` fora de sim/nao.
+    A cisão não tem fator na razão de ações: ele vem de `cisoes` (`[eventos.cisao]` do manifesto), com o mesmo último
+    dia "com"; cisão sem a linha do manifesto, ou com outra data, para a execução.
     """
     bruto = pd.read_csv(caminho, dtype=str, keep_default_na=False)
     if list(bruto.columns) != COLUNAS_CAPITAL:
@@ -85,6 +158,11 @@ def ler_capital(caminho: Path, ativo: str) -> pd.DataFrame:
     if ((antes <= 0) | (depois <= 0)).any():
         raise ValueError(f"{caminho}: quantidades de ações têm de ser positivas")
     fator = antes / depois
+    for i in bruto.index[bruto["tipo"] == "cisao"]:
+        regra = (cisoes or {}).get(bruto.at[i, "ativo"])
+        if regra is None or regra["data_com"] != bruto.at[i, "data_com"]:
+            raise ValueError(f"{caminho}: cisão de {bruto.at[i, 'ativo']} sem fator no manifesto ([eventos.cisao])")
+        fator[i] = regra["fator"]
     sobe = bruto["tipo"] == "grupamento"  # grupamento junta ações: o preço sobe e o fator passa de 1
     errados = (sobe & (fator <= 1)) | (~sobe & (fator >= 1))
     if errados.any():
@@ -128,6 +206,9 @@ def fatores(serie: pd.DataFrame, proventos: pd.DataFrame, capital: pd.DataFrame)
         return tabela[(tabela["data_com"] >= datas[0]) & (tabela["data_com"] < datas[-1])]
 
     proventos, capital = dentro(proventos), dentro(capital)
+    if "repetido_pendente" in proventos and proventos["repetido_pendente"].any():
+        datas_pendentes = proventos.loc[proventos["repetido_pendente"], "data_com"].dt.date.tolist()
+        raise ValueError(f"linhas idênticas na coleta sem decisão do autor ([eventos] repetidos_*): {datas_pendentes}")
     for data in pd.concat([proventos["data_com"], capital["data_com"]]):
         if data not in datas:
             raise ValueError(f"último dia com {data.date()} sem pregão na série")
@@ -161,3 +242,185 @@ def ajustar(serie: pd.DataFrame, tabela: pd.DataFrame) -> pd.DataFrame:
     for coluna in ["abertura", "fechamento"]:
         ajustada[coluna] = ajustada[coluna] * acumulado
     return ajustada
+
+
+def ler_portal(caminho: Path, isin: str, regras: dict) -> pd.DataFrame:
+    """Eventos em ações do portal da B3 (`stockDividends`) de um ISIN de ação, sem repetição.
+
+    `regras` é a seção `[eventos]` do manifesto. Para a execução se a emissora do ISIN (`isin[2:6]`) não está em
+    `emissoras_portal`: sem isso, emissora não coletada ou ISIN errado virariam "nenhum evento" (crítica do 6a, A6).
+    Emissora consultada e sem linha devolve vazio. Rótulo do ISIN fora de `[eventos.rotulos_portal]` também para.
+    O portal repete a cisão uma vez por ativo emitido (`assetIssued`); fica uma linha por ISIN, rótulo e data.
+    `razao_acoes` = ações depois / antes: os rótulos de `rotulos_percentuais` vêm em percentual acrescido (400 dá 5,
+    10 dá 1,1); os outros ficam sem razão (NaN): o grupamento não ocorre na série e a cisão tem fator no manifesto.
+    Não vale para o BOVA11, que não é ação de emissora do portal.
+    """
+    if isin[2:6] not in regras["emissoras_portal"]:
+        raise ValueError(f"{isin}: emissora {isin[2:6]} fora das consultadas no portal ([eventos] emissoras_portal)")
+    mapa = regras["rotulos_portal"]
+    bruto = pd.read_csv(caminho, dtype=str, keep_default_na=False)
+    linhas = bruto[bruto["isinCode"] == isin]
+    estranhos = set(linhas["label"]) - set(mapa)
+    if estranhos:
+        raise ValueError(f"{caminho}: rótulo fora de [eventos.rotulos_portal] no ISIN {isin}: {sorted(estranhos)}")
+    linhas = linhas.drop_duplicates(["isinCode", "label", "lastDatePrior"])
+    fator = linhas["factor"].str.replace(",", ".").astype(float)
+    percentual = linhas["label"].isin(regras["rotulos_percentuais"])
+    portal = pd.DataFrame(
+        {
+            "data_com": _data(linhas["lastDatePrior"]),
+            "tipo": linhas["label"].map(mapa),
+            "razao_acoes": (1 + fator / 100).where(percentual),
+        }
+    )
+    return portal.sort_values("data_com", kind="stable", ignore_index=True)
+
+
+def mudancas(serie: pd.DataFrame, proventos: pd.DataFrame, referencia: pd.DataFrame) -> pd.DataFrame:
+    """Uma linha por mudança de DISMES na série bruta de um ativo, com o salto, o provento e o resíduo.
+
+    `serie` vem de `ler_zips(..., direito=True)`, só um ativo; `referencia` é a série bruta do BOVA11.
+    Salto = abertura do primeiro pregão "ex" / fechamento do último dia "com" - 1; resíduo = salto + provento da
+    data / fechamento "com"; `referencia` = a mesma conta no BOVA11, no mesmo par de pregões (NaN se ele não negociou).
+    """
+    _conferir_serie(serie)
+    s = serie.reset_index(drop=True)
+    ex = s.index[(s["dismes"] != s["dismes"].shift()) & (s.index > 0)]
+    com = ex - 1
+    tabela = pd.DataFrame(
+        {
+            "ativo": s.loc[com, "ativo"].to_numpy(),
+            "data_com": s.loc[com, "data"].to_numpy(),
+            "data_ex": s.loc[ex, "data"].to_numpy(),
+            "dismes_com": s.loc[com, "dismes"].to_numpy(),
+            "dismes_ex": s.loc[ex, "dismes"].to_numpy(),
+            "fechamento_com": s.loc[com, "fechamento"].to_numpy(),
+            "salto": s.loc[ex, "abertura"].to_numpy() / s.loc[com, "fechamento"].to_numpy() - 1,
+        }
+    )
+    valor = proventos.set_index("data_com")["valor"]
+    tabela["passo"] = tabela["dismes_ex"] - tabela["dismes_com"]
+    tabela["provento"] = tabela["data_com"].map(valor).fillna(0.0)
+    tabela["residuo"] = tabela["salto"] + tabela["provento"] / tabela["fechamento_com"]
+    ref = referencia.set_index("data")
+    tabela["referencia"] = tabela["data_ex"].map(ref["abertura"]) / tabela["data_com"].map(ref["fechamento"]) - 1
+    return tabela
+
+
+def candidatas(tabela: pd.DataFrame, limite: float) -> pd.Series:
+    """`[eventos] candidata`: |salto| >= limite E (sem provento no último dia "com" OU |resíduo| >= limite)."""
+    return (tabela["salto"].abs() >= limite) & ((tabela["provento"] == 0) | (tabela["residuo"].abs() >= limite))
+
+
+def conciliar(
+    tabela: pd.DataFrame,
+    datas: pd.Series,
+    proventos: pd.DataFrame,
+    capital: pd.DataFrame,
+    portal: pd.DataFrame,
+    limite: float,
+    tolerancia_portal: float,
+    notas_dismes: dict[str, str],
+) -> dict[str, pd.DataFrame]:
+    """Concilia as mudanças de DISMES de um ativo com os proventos, `eventos.csv` e o portal (pacote 6a).
+
+    Para a execução, com a lista inteira, quando: (i) um último dia "com" de provento dentro da série não tem mudança
+    de DISMES no pregão seguinte; (ii) uma linha de `eventos.csv` dentro da série não aponta para uma mudança com o
+    mesmo dia "ex"; (iii) uma linha do portal dentro da série não tem linha em `eventos.csv` com a mesma data e o
+    mesmo tipo; (iv) uma candidata sem linha em `eventos.csv` não cumpre o critério de descarte (`[eventos]
+    descarte`); (v) a razão de ações do portal difere da de `eventos.csv` em mais que `tolerancia_portal` (A2);
+    (vi) o DISMES pula mais de um número sem provento e evento documentado na mesma data, nem nota em `notas_dismes`
+    ("ATIVO dd/mm/aaaa"; A8). Devolve os descartes, com o motivo, e as mudanças sem salto, sem provento e sem documento.
+    "Dentro da série" é a mesma regra do `fatores`: do primeiro pregão (`datas`) ao penúltimo, inclusive.
+    """
+    inicio, fim = datas.min(), datas.max()
+
+    def dentro(datas: pd.Series) -> pd.Series:
+        return (datas >= inicio) & (datas < fim)
+
+    problemas = []
+    sem_mudanca = proventos.loc[dentro(proventos["data_com"]) & ~proventos["data_com"].isin(tabela["data_com"])]
+    problemas += [f"provento sem mudança de DISMES em {d.date()}" for d in sem_mudanca["data_com"]]
+
+    cap = capital[dentro(capital["data_com"])]
+    pares = set(zip(tabela["data_com"], tabela["data_ex"], strict=True))
+    problemas += [
+        f"evento de {r.tipo} em {r.data_com.date()} sem mudança de DISMES com dia ex {r.data_ex.date()}"
+        for r in cap.itertuples()
+        if (r.data_com, r.data_ex) not in pares
+    ]
+    documentados = set(zip(cap["data_com"], cap["tipo"], strict=True))
+    por = portal[dentro(portal["data_com"])]
+    problemas += [
+        f"evento do portal ({r.tipo}, {r.data_com.date()}) sem linha em eventos.csv"
+        for r in por.itertuples()
+        if (r.data_com, r.tipo) not in documentados
+    ]
+
+    fator_doc = {(r.data_com, r.tipo): r.fator for r in cap.itertuples()}
+    for r in por[por["razao_acoes"].notna()].itertuples():
+        fator = fator_doc.get((r.data_com, r.tipo))
+        if fator is not None and abs(r.razao_acoes * fator - 1) >= tolerancia_portal:
+            problemas.append(
+                f"razão de ações do portal ({r.razao_acoes:.6g}) difere da de eventos.csv ({1 / fator:.6g}) "
+                f"em {r.data_com.date()}"
+            )
+    duas = tabela["data_com"].isin(cap["data_com"]) & (tabela["provento"] > 0)
+    for r in tabela[(tabela["passo"] > 1) & ~duas].itertuples():
+        if f"{r.ativo} {r.data_com:%d/%m/%Y}" not in notas_dismes:
+            problemas.append(f"DISMES pula {r.passo} em {r.data_com.date()} sem provento e evento juntos, nem nota")
+
+    situacao = situacoes(tabela, cap, por, limite)
+    problemas += [
+        f"candidata sem documento em {r.data_com.date()}: salto {r.salto:+.4f}, resíduo {r.residuo:+.4f}, "
+        f"BOVA11 {r.referencia:+.4f}"
+        for r in tabela[situacao == "pendente"].itertuples()
+    ]
+    if problemas:
+        raise ValueError("conciliação de eventos:\n  " + "\n  ".join(problemas))
+
+    descartes = tabela[situacao == "descarte"].assign(motivo=MOTIVO_DESCARTE)
+    sem_salto = tabela[situacao == "sem_salto"]
+    return {"descartes": descartes.reset_index(drop=True), "sem_salto": sem_salto.reset_index(drop=True)}
+
+
+MOTIVO_DESCARTE = "fora do portal; |resíduo - BOVA11| abaixo do limite"
+
+
+def situacoes(tabela: pd.DataFrame, capital: pd.DataFrame, portal: pd.DataFrame, limite: float) -> pd.Series:
+    """Situação de cada mudança de DISMES, a mesma que `conciliar` usa (crítica do 6a, A7).
+
+    `capital` e `portal` já recortados à série. "documentada": tem linha em `eventos.csv`; "descarte": candidata fora
+    do portal que acompanha o BOVA11 (`[eventos] descarte`); "pendente": candidata sem documento que não é descarte
+    (`conciliar` para); "provento": explicada pelo provento da data; "sem_salto": nenhuma das anteriores.
+    """
+    documentada = tabela["data_com"].isin(capital["data_com"])
+    candidata = candidatas(tabela, limite) & ~documentada
+    distancia = (tabela["residuo"] - tabela["referencia"]).abs()
+    descarte = candidata & ~tabela["data_com"].isin(portal["data_com"]) & (distancia < limite)
+    situacao = pd.Series("sem_salto", index=tabela.index, dtype=object)
+    situacao[tabela["provento"] > 0] = "provento"
+    situacao[candidata & ~descarte] = "pendente"
+    situacao[descarte] = "descarte"
+    situacao[documentada] = "documentada"
+    return situacao
+
+
+def conferir_razao(tabela: pd.DataFrame, capital: pd.DataFrame, tolerancia: float, cisao_isenta: bool) -> pd.DataFrame:
+    """Razão de preço contra o fator de cada evento de capital (`[eventos] tolerancia_razao`).
+
+    Razão = abertura "ex" / fechamento "com" (1 + salto da mudança de DISMES); esperado = fator do evento vezes o
+    fator do provento da mesma data, se houver. Para a execução se algum desvio relativo passa da tolerância; a cisão
+    fica de fora com `cisao_isenta` (`[eventos] cisao_isenta_razao`). Devolve uma linha por evento, com o desvio.
+    """
+    mud = tabela.set_index("data_com")
+    linhas = capital[capital["data_com"].isin(mud.index)].copy()
+    linhas["razao"] = 1 + linhas["data_com"].map(mud["salto"])
+    fator_provento = 1 - linhas["data_com"].map(mud["provento"]) / linhas["data_com"].map(mud["fechamento_com"])
+    linhas["desvio"] = linhas["razao"] / (linhas["fator"] * fator_provento) - 1
+    linhas["isento"] = (linhas["tipo"] == "cisao") & cisao_isenta
+    fora = linhas[~linhas["isento"] & (linhas["desvio"].abs() >= tolerancia)]
+    if not fora.empty:
+        detalhe = dict(zip(fora["data_com"].dt.date, fora["desvio"].round(4), strict=True))
+        raise ValueError(f"razão de preço fora da tolerância de {tolerancia}: {detalhe}")
+    return linhas.reset_index(drop=True)

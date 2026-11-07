@@ -27,10 +27,14 @@ CAMPOS = {
     "PREMIN": (83, 95),
     "PREULT": (109, 121),
     "FATCOT": (211, 217),
+    "CODISI": (231, 242),
+    "DISMES": (243, 245),
 }
 
 
-def linha(data, codigo, fechamento, abertura=None, tipreg="01", mercado=MERCADO, fatcot=1):
+def linha(
+    data, codigo, fechamento, abertura=None, tipreg="01", mercado=MERCADO, fatcot=1, isin="BRLRENACNOR1", dismes=100
+):
     """Monta um registro de 245 posições; preços em reais, gravados com duas casas implícitas."""
     abertura = fechamento if abertura is None else abertura
     valores = {
@@ -40,6 +44,8 @@ def linha(data, codigo, fechamento, abertura=None, tipreg="01", mercado=MERCADO,
         "CODNEG": codigo,
         "TPMERC": mercado,
         "FATCOT": str(fatcot).zfill(7),
+        "CODISI": isin,
+        "DISMES": str(dismes).zfill(3),
     }
     for campo, preco in [
         ("PREABE", abertura),
@@ -53,6 +59,20 @@ def linha(data, codigo, fechamento, abertura=None, tipreg="01", mercado=MERCADO,
         texto = valores[campo].ljust(fim - ini + 1)
         registro[ini - 1 : fim] = texto
     return "".join(registro)
+
+
+@pytest.mark.rf("RF01", "RF03")
+def test_isin_e_dismes_so_com_direito():
+    linhas = [
+        linha("2015-01-02", "LREN3", 74.95, dismes=176),
+        linha("2015-01-05", "LREN3", 15.00, dismes=177),
+    ]
+    sem = ler_cotahist(linhas, ativos=["LREN3"], mercado=MERCADO)
+    assert "dismes" not in sem.columns and "isin" not in sem.columns
+    com = ler_cotahist(linhas, ativos=["LREN3"], mercado=MERCADO, direito=True)
+    assert com["dismes"].tolist() == [176, 177]
+    assert com["isin"].tolist() == ["BRLRENACNOR1", "BRLRENACNOR1"]
+    assert com[["abertura", "fechamento"]].equals(sem[["abertura", "fechamento"]])
 
 
 @pytest.mark.rf("RF01")

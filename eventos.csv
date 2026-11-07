@@ -4,3 +4,18 @@ LREN3,bonificacao,03/05/2017,04/05/2017,10,11,https://ri.lojasrenner.com.br/info
 LREN3,bonificacao,30/04/2019,02/05/2019,10,11,https://ri.lojasrenner.com.br/info-aos-investidores/eventos-societarios/,AGE de 30/04/2019,sim
 LREN3,bonificacao,04/11/2021,05/11/2021,10,11,https://ri.lojasrenner.com.br/info-aos-investidores/eventos-societarios/,AGE de 04/11/2021,sim
 LREN3,bonificacao,11/12/2024,12/12/2024,10,11,https://ri.lojasrenner.com.br/info-aos-investidores/eventos-societarios/,AGE de 11/12/2024,sim
+ITSA4,bonificacao,26/04/2012,27/04/2012,10,11,https://ri.itausa.com.br/remuneracao-aos-acionistas/,bonificacao de 10% (planilha Historico Completo do RI (aba Bonificacao)),sim
+ITSA4,bonificacao,30/04/2013,02/05/2013,10,11,https://ri.itausa.com.br/remuneracao-aos-acionistas/,bonificacao de 10% (planilha Historico Completo do RI (aba Bonificacao)),sim
+ITSA4,bonificacao,02/05/2014,05/05/2014,10,11,https://ri.itausa.com.br/remuneracao-aos-acionistas/,bonificacao de 10% com posicao de 02/05/2014 (planilha Historico Completo do RI (aba Bonificacao)),sim
+ITSA4,bonificacao,04/05/2015,05/05/2015,10,11,https://ri.itausa.com.br/remuneracao-aos-acionistas/,"bonificacao de 10% (a planilha Historico Completo do RI (aba Bonificacao) traz posicao 04/05/2016, que o DISMES mostra ser 2015)",sim
+ITSA4,bonificacao,29/04/2016,02/05/2016,10,11,https://ri.itausa.com.br/remuneracao-aos-acionistas/,bonificacao de 10% (planilha Historico Completo do RI (aba Bonificacao)),sim
+ITSA4,bonificacao,20/12/2021,21/12/2021,20,21,https://ri.itausa.com.br/remuneracao-aos-acionistas/,bonificacao de 5% (planilha Historico Completo do RI (aba Bonificacao)),sim
+ITSA4,bonificacao,10/11/2022,11/11/2022,10,11,https://ri.itausa.com.br/remuneracao-aos-acionistas/,bonificacao de 10% (planilha Historico Completo do RI (aba Bonificacao)),sim
+ITSA4,bonificacao,27/11/2023,28/11/2023,20,21,https://ri.itausa.com.br/remuneracao-aos-acionistas/,bonificacao de 5% (planilha Historico Completo do RI (aba Bonificacao)),sim
+ITSA4,bonificacao,02/12/2024,03/12/2024,20,21,https://ri.itausa.com.br/remuneracao-aos-acionistas/,bonificacao de 5% (planilha Historico Completo do RI (aba Bonificacao)),sim
+ITSA4,bonificacao,18/12/2025,19/12/2025,50,51,https://ri.itausa.com.br/remuneracao-aos-acionistas/,bonificacao de 2% (RI e portal: BONIFICACAO 2),sim
+EQTL3,cisao,24/08/2010,25/08/2010,1,1,coleta de 07/11/2026 do portal da B3 (dados/eventos_portal_b3.csv),"CIS RED CAP aprovada em 29/04/2010, lastDatePrior 24/08/2010, fator 100 com ativo emitido BRRDTRACNOR7 (1 RDTR3 por EQTL3); fator de preco em [eventos.cisao]",sim
+EQTL3,desdobramento,27/11/2019,28/11/2019,1,5,https://api.mziq.com/mzfilemanager/v2/d/62b21cba-838c-49a4-aaef-e0fb2350c169/f9317fcc-5243-5a96-4220-ddfc0f347b1a?origin=1,"AGE de 27/11/2019, 1 para 5 (Demonstracoes financeiras de 2019, nota 30); portal B3 DESDOBRAMENTO 400",sim
+TOTS3,desdobramento,21/03/2011,22/03/2011,1,5,https://api.mziq.com/mzfilemanager/d/d3be5d49-62e7-4def-a3e1-ab25ff09f153/0ca13f4d-fefe-4b8e-ac6d-9d8a7ea8a21b?origin=2,"Fato Relevante de 21/03/2011 (Desdobramento de acoes), 1 para 5, ex em 22/03/2011",sim
+TOTS3,desdobramento,30/04/2020,04/05/2020,1,3,https://api.mziq.com/mzfilemanager/v2/d/d3be5d49-62e7-4def-a3e1-ab25ff09f153/797e4669-03e1-53bb-52ab-8f3f579dbef5?origin=2,"Fato Relevante de 27/04/2020 (Desdobramento de Acoes da Companhia), 1 para 3, ex em 04/05/2020",sim
+ITSA4,bonificacao,30/05/2018,01/06/2018,10,11,https://ri.itausa.com.br/remuneracao-aos-acionistas/,"bonificacao de 10% deliberada em 24/05/2018, posicao 30/05/2018 (planilha Historico Completo do RI (aba Bonificacao))",sim

@@ -37,7 +37,7 @@ from avaliacao.execucao import (
 from avaliacao.medida import ab_das_validacoes, escolher, media_dos_tipos, medida_por_estado
 from avaliacao.saidas import relatorio, sha256_dos_arquivos, tabela_medida
 
-TAG_MANIFESTO = "manifesto-v1"  # ADR-0013, §6e, acréscimo (f)
+TAG_MANIFESTO = manifesto.carregar()["estudo"]["tag"]  # ADR-0013, §6e, acréscimo (f); nome só no manifesto (A10)
 FORA_FASE_1 = [
     "seis dos sete ativos (Fase 2); a medida é só da LREN3",
     "árvore, Random Forest e gradient boosting (Fase 2)",

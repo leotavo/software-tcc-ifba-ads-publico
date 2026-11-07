@@ -114,10 +114,11 @@ def test_fronteira_converte_com_float_antes_do_repr():
 
 
 @pytest.mark.rf("RF28")
-def test_manifesto_lista_os_16_zips_e_os_proventos():
+def test_manifesto_lista_os_16_zips_os_proventos_e_o_portal():
     nomes = [caminho.name for caminho in manifesto.arquivos_cotahist(MANIFESTO)]
     assert nomes[0] == "COTAHIST_A2010.ZIP" and nomes[-1] == "COTAHIST_A2025.ZIP" and len(nomes) == 16
-    assert set(MANIFESTO["dados"]["sha256"]) == {*nomes, MANIFESTO["dados"]["proventos"]}
+    esperados = {*nomes, MANIFESTO["dados"]["proventos"], MANIFESTO["dados"]["portal_eventos"]}
+    assert set(MANIFESTO["dados"]["sha256"]) == esperados
     assert all(re.fullmatch("[0-9a-f]{64}", h) for h in MANIFESTO["dados"]["sha256"].values())
 
 

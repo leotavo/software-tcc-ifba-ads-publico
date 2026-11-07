@@ -3,13 +3,15 @@
 # Mudar qualquer valor depois deste commit exige um ADR novo. Campo acrescentado antes da fatia
 # que o usa não é mudança de valor (ADR-0013 §6e, emenda c); cada um entra em commit datado.
 # Caminho e SHA-256 dos dados entraram no pacote 1 da fatia R1 (03/11/2026), quando os arquivos
-# foram lidos pela primeira vez; a segunda fonte de proventos entra na fatia R2, antes do ajuste
-# por eventos.
+# foram lidos pela primeira vez. A segunda fonte de proventos saiu como limitação (decisão do autor de
+# 07/11/2026, ADR-0014 do repositório do texto). Os campos do pacote 6a entraram no mesmo commit do código que
+# os usa, e não num commit anterior (crítica do 6a, A4); a tag manifesto-v2 vem antes de qualquer execução.
 
 [estudo]
 objetivo = "descritivo"
 analise = "nao confirmatoria" # não é cega: houve contas preliminares sobre o período de teste
 adr = "ADR-0013"
+tag = "manifesto-v2" # tag anotada exigida antes de rodar 2015 em diante (ADR-0013 §6e, f; ADR-0014); único lugar do nome
 
 [ativos]
 codigos = ["ABEV3", "EQTL3", "ITSA4", "TOTS3", "LREN3", "PETR4", "BOVA11"]
@@ -150,6 +152,37 @@ jcp = "bruto"
 fonte_primaria = "coleta de 10/10/2026 no portal de empresas listadas da B3 (dados/proventos_b3.csv)"
 capital = "eventos.csv" # desdobramentos, grupamentos e bonificações, com fonte; no git (03/11/2026, pacote 2)
 tolerancia_razao = 0.03 # razão abertura "ex" / fechamento "com" contra o fator do evento (03/11/2026, pacote 2)
+# Pacote 6a (07/11/2026, ADR-0014 do repositório do texto): campos acrescentados; nenhum valor acima mudou.
+tipos_provento = ["DIVIDENDO", "JRS CAP PROPRIO", "RENDIMENTO", "REST CAP DIN"] # lista fechada; outro tipo para a execução
+tipos_listados = ["RENDIMENTO", "REST CAP DIN"] # entram como dividendo, sem conferência no RI; listados em tests/ouro/listados.csv, tabela no relatório no pacote 9
+repetidos_somam = [ # parcelas reais, conferidas em 07/11/2026 contra a companhia (fontes na crítica do 6a, seção "Pendências")
+    "EQTL3 19/03/2012 0,15333333333 DIVIDENDO", # RI Equatorial, Histórico de Dividendos: R$ 0,46 = 3 parcelas de 0,1533
+    "EQTL3 30/04/2013 0,085 DIVIDENDO", # RI Equatorial, Histórico de Dividendos: R$ 0,17 = 2 x 0,085
+    "ITSA4 28/02/2025 0,0235295 JRS CAP PROPRIO", # RI Itaúsa, Histórico Completo: JCP do 4º tri de 2024 e do 1º tri de 2025, mesma posição
+    "PETR4 25/04/2024 0,55015787 DIVIDENDO", # Petrobras, 25/04/2024: "em duas parcelas iguais nos meses de maio e junho"
+    "PETR4 02/05/2024 0,84962838 DIVIDENDO", # idem, parcela extraordinária
+    "PETR4 16/04/2025 0,35477261 DIVIDENDO", # Petrobras, 26/02/2025: R$ 0,70954522 em duas parcelas de 0,35477261
+]
+repetidos_unicos = [] # grupos repetidos que são repetição da coleta (contam uma vez); grupo da série fora das duas listas para a execução; chave órfã ou nas duas listas também para
+limite_salto = 0.03
+salto = "abertura do primeiro pregao ex / fechamento do ultimo dia com - 1"
+residuo = "salto + provento da classe no ultimo dia com / fechamento com"
+candidata = "mudanca de DISMES com |salto| >= limite_salto E (sem provento no ultimo dia com OU |residuo| >= limite_salto)"
+descarte = "candidata sem linha em eventos.csv, fora do portal, com |residuo - retorno do BOVA11 no mesmo pregao| < limite_salto; fora disso para a execucao"
+emissoras_portal = ["ABEV", "EQTL", "ITSA", "LREN", "PETR", "TOTS"] # consultadas em 07/11/2026, HTTP 200; ABEV com zero stockDividends (coleta_p6.log.tsv, repositório do texto)
+rotulos_percentuais = ["BONIFICACAO", "DESDOBRAMENTO"] # factor em percentual acrescido: acoes depois / antes = 1 + factor / 100 (400 = 1 para 5)
+tolerancia_portal = 1e-6 # razão de ações do portal contra a de eventos.csv (relativa); acima disso para a execução
+notas_dismes = { "ITSA4 26/04/2012" = "bonificacao de 10% e subscricao de 0,012135 acao a R$ 8,50 por acao na mesma posicao (RI Itausa, Historico Completo); a subscricao fica sem ajuste: efeito teorico de 0,15%, abaixo da tolerancia" } # DISMES que pula mais de um número sem provento e evento juntos
+cisao_isenta_razao = true # a cisão fura a tolerância da razão (+6,57% na EQTL3 com o fator 0,591); é o quarto tipo de evento de capital
+
+[eventos.rotulos_portal] # rótulo do portal -> tipo de eventos.csv; rótulo fora daqui, no ISIN do ativo, para a execução
+"BONIFICACAO" = "bonificacao"
+"DESDOBRAMENTO" = "desdobramento"
+"GRUPAMENTO" = "grupamento"
+"CIS RED CAP" = "cisao"
+
+[eventos.cisao] # fator decidido pelo autor em 07/11/2026 (painel 86, B2 adotado); a razão de abertura desvia +6,57% (isenta)
+EQTL3 = { data_com = "24/08/2010", fator = 0.591, base = "fechamento EQTL3 ex / (fechamento EQTL3 ex + fechamento RDTR3 ex)" }
 
 [t9]
 ativo = "LREN3"
@@ -171,6 +204,7 @@ pasta = "dados" # fora do git (direitos e tamanho); só nome e SHA-256 aqui
 cotahist = "COTAHIST_A{ano}.ZIP" # arquivo anual da B3, um TXT dentro, de ano_inicio a ano_fim
 codificacao = "latin-1"
 proventos = "proventos_b3.csv" # coleta de 10/10/2026 no portal da B3; mesmo SHA-256 do manifesto da coleta
+portal_eventos = "eventos_portal_b3.csv" # stockDividends do portal da B3, coleta de 07/11/2026 (pacote 6a)
 
 [dados.sha256]
 "COTAHIST_A2010.ZIP" = "65637311ced65ba54a617ab9cc2543974fdd4ed0ce416a5235e01b2f1aae66f5"
@@ -190,3 +224,4 @@ proventos = "proventos_b3.csv" # coleta de 10/10/2026 no portal da B3; mesmo SHA
 "COTAHIST_A2024.ZIP" = "96a003d10fab0fa2ace0c64cdc2b892b4c111adf9da8e538aa0b28437bd2a172"
 "COTAHIST_A2025.ZIP" = "6cc0ad851c8f605ca30418acac48be81f1767f6ed05b4f563772d06ae448047d"
 "proventos_b3.csv" = "5f0c9152dab893de8644e57e53962ceb8d7fd79032b5cd6425b33ed40ece8b95"
+"eventos_portal_b3.csv" = "a99c035d54d69de49c1b182a31b96dea6004542ee7f3babaaacf9d35727073a2"

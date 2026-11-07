@@ -6,6 +6,11 @@ A contagem de FATCOT e de BDI é uma terceira leitura, direta pelas posições d
 Regra do filtro (plano de implementação, §3): diferença zero nos sete ativos, em registros, dias e preço, faz
 valer `dados.py`.
 
+Segunda execução (pacote 6a; crítica do 6a, A7): grava a conciliação de eventos dos sete ativos em `tests/ouro/`,
+fora do produto: `mudancas.csv` (toda mudança de DISMES, com a situação), `descartes.csv`, `mudancas-sem-salto.csv` e
+`listados.csv`, mais `conciliacao-pendencias.txt` com a mensagem da execução parada. Só os ativos de
+`PENDENTES_CONCILIACAO` podem parar (vazio desde 07/11/2026); outro ativo que pare derruba o script.
+
 Uso, na raiz do repositório: python tests/ouro/gerar_ouro.py
 """
 
@@ -24,8 +29,23 @@ from conftest import carregar_original  # noqa: E402
 
 from avaliacao import manifesto  # noqa: E402
 from avaliacao.dados import ler_zips  # noqa: E402
+from avaliacao.eventos import (  # noqa: E402
+    MOTIVO_DESCARTE,
+    conciliar,
+    ler_capital,
+    ler_portal,
+    ler_proventos,
+    mudancas,
+    situacoes,
+)
 
 SAIDA = PASTA / "diferenca-filtro.txt"
+ACOES = ["ABEV3", "EQTL3", "ITSA4", "LREN3", "PETR4", "TOTS3"]
+PENDENTES_CONCILIACAO: set[str] = set()  # ativos que podem parar; vazio desde 07/11/2026 (crítica do 6a, A5)
+LIMITACAO_SEM_SALTO = (
+    "# Mudancas de DISMES com salto abaixo de 3%, sem provento e sem documento, nao lidas uma a uma (B2, item 6).\n"
+    "# Limite do salto, tolerancia e criterio de descarte foram escolhidos depois de ver estes dados (painel 86).\n"
+)
 
 
 def contar_fatcot_e_bdi(caminhos, ativos, mercado, codificacao):
@@ -41,6 +61,97 @@ def contar_fatcot_e_bdi(caminhos, ativos, mercado, codificacao):
                 bdis[codigo].add(linha[10:12])
                 fatcot[codigo] += int(linha[210:217]) != 1
     return fatcot, bdis
+
+
+def _recorte(tabela: pd.DataFrame, inicio, fim) -> pd.DataFrame:
+    return tabela[(tabela["data_com"] >= inicio) & (tabela["data_com"] < fim)]
+
+
+def gravar_conciliacao(valores: dict, pasta: Path) -> dict[str, pd.DataFrame]:
+    """Concilia os sete ativos e grava os quatro CSV e as pendências em `pasta`; devolve as tabelas gravadas."""
+    ev = valores["eventos"]
+    dados = manifesto.pasta_dados(valores)
+    ativos = valores["ativos"]
+    painel = ler_zips(
+        manifesto.arquivos_cotahist(valores),
+        ativos["codigos"],
+        ativos["mercado"],
+        valores["dados"]["codificacao"],
+        True,
+    )
+    bova = painel[painel["ativo"] == "BOVA11"].reset_index(drop=True)
+    vazio = pd.DataFrame({"data_com": pd.to_datetime([]), "valor": []})
+    sem_capital = pd.DataFrame({"data_com": pd.to_datetime([]), "tipo": [], "fator": []})
+    sem_portal = pd.DataFrame({"data_com": pd.to_datetime([]), "tipo": [], "razao_acoes": []})
+    partes, listados, pendencias = [], [], []
+    for ativo in [*ACOES, "BOVA11"]:
+        serie = painel[painel["ativo"] == ativo].reset_index(drop=True)
+        if ativo == "BOVA11":  # sem coleta de proventos nem portal: declarado vazio
+            proventos, capital, portal = vazio, sem_capital, sem_portal
+        else:
+            proventos = ler_proventos(dados / valores["dados"]["proventos"], ativo, ev)
+            capital = ler_capital(manifesto.RAIZ / ev["capital"], ativo, ev["cisao"])
+            portal = ler_portal(dados / valores["dados"]["portal_eventos"], serie["isin"].iloc[0], ev)
+            dentro = (proventos["data_com"] >= serie["data"].iloc[0]) & (proventos["data_com"] < serie["data"].iloc[-1])
+            listados += [(ativo, d.date()) for d in proventos.loc[dentro & proventos["listado"], "data_com"]]
+        tabela = mudancas(serie, proventos, bova)
+        if ativo != "BOVA11":
+            try:
+                conciliar(
+                    tabela,
+                    serie["data"],
+                    proventos,
+                    capital,
+                    portal,
+                    ev["limite_salto"],
+                    ev["tolerancia_portal"],
+                    ev["notas_dismes"],
+                )
+            except ValueError as erro:
+                if ativo not in PENDENTES_CONCILIACAO:
+                    raise
+                pendencias.append(f"{ativo}: {erro}")
+        inicio, fim = serie["data"].iloc[0], serie["data"].iloc[-1]
+        partes.append(
+            tabela.assign(
+                situacao=situacoes(
+                    tabela, _recorte(capital, inicio, fim), _recorte(portal, inicio, fim), ev["limite_salto"]
+                )
+            )
+        )
+    todas = pd.concat(partes, ignore_index=True)
+    colunas = [
+        "ativo",
+        "data_com",
+        "data_ex",
+        "dismes_com",
+        "dismes_ex",
+        "passo",
+        "fechamento_com",
+        "salto",
+        "provento",
+        "residuo",
+        "referencia",
+        "situacao",
+    ]
+    todas = todas[colunas]
+    descartes = todas[todas["situacao"] == "descarte"].assign(motivo=MOTIVO_DESCARTE)
+    sem_salto = todas[todas["situacao"] == "sem_salto"]
+    tabela_listados = pd.DataFrame(listados, columns=["ativo", "data_com"])
+    todas.to_csv(pasta / "mudancas.csv", index=False, lineterminator="\n")
+    descartes.to_csv(pasta / "descartes.csv", index=False, lineterminator="\n")
+    with (pasta / "mudancas-sem-salto.csv").open("w", encoding="utf-8", newline="") as f:
+        f.write(LIMITACAO_SEM_SALTO)
+        sem_salto.to_csv(f, index=False, lineterminator="\n")
+    tabela_listados.to_csv(pasta / "listados.csv", index=False, lineterminator="\n")
+    (pasta / "conciliacao-pendencias.txt").write_text("\n".join(pendencias) + "\n", encoding="utf-8")
+    return {
+        "mudancas": todas,
+        "descartes": descartes,
+        "sem_salto": sem_salto,
+        "listados": tabela_listados,
+        "pendencias": pendencias,
+    }
 
 
 def main() -> None:
@@ -95,6 +206,9 @@ def main() -> None:
         linhas.append("Há diferença: o autor decide em uma linha no ADR antes do pacote 3 (plano, §3).")
     SAIDA.write_text("\n".join(linhas) + "\n", encoding="utf-8")
     print("\n".join(linhas))
+    gravadas = gravar_conciliacao(valores, PASTA)
+    print(gravadas["mudancas"]["situacao"].value_counts().to_string())
+    print("\n".join(gravadas["pendencias"]))
 
 
 if __name__ == "__main__":

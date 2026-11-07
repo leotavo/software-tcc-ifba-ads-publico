@@ -29,10 +29,16 @@ para se algum faltar ou diferir.
 
 - `COTAHIST_A2010.ZIP` a `COTAHIST_A2025.ZIP`: séries históricas anuais da B3.
 - `proventos_b3.csv`: proventos coletados no portal de empresas listadas da B3 em 10/10/2026.
+- `eventos_portal_b3.csv`: eventos em ações (`stockDividends`) do mesmo portal, coletados em 07/11/2026 nas seis emissoras
+  de `[eventos] emissoras_portal`. A ABEV3 foi consultada (HTTP 200) e não tem nenhum evento em ações no portal; o
+  BOVA11 não é ação de emissora e não passa por ele.
 
 `eventos.csv`, na raiz e no git, lista os desdobramentos, grupamentos e bonificações, com fonte e documento. O arquivo
 guarda a razão de ações do documento (`acoes_antes`, `acoes_depois`), e não o fator já calculado: a unidade fica explícita
-e o fator sai de uma conta só (antes / depois; 1 para 5 dá 0,2). A coluna `conferido` vale `sim` ou `nao`; `nao` quer
+e o fator sai de uma conta só (antes / depois; 1 para 5 dá 0,2). **Unidade:** razão de ações antes:depois; fator de
+preço = antes / depois. O portal dá outra unidade (percentual acrescido: 400 = 1 para 5; 10 = 10 para 11); a conciliação
+converte e para se a razão do portal diferir da de `eventos.csv` (`[eventos] tolerancia_portal`). A cisão não tem razão
+de ações: o fator vem de `[eventos.cisao]`. A coluna `conferido` vale `sim` ou `nao`; `nao` quer
 dizer que o documento ainda não foi aberto pelo autor, e a execução congelada exige todas em `sim`. O ajuste multiplica
 a abertura e o fechamento de cada pregão até o último dia "com" pelo fator do evento; o último preço da série fica igual
 ao bruto.
@@ -105,6 +111,19 @@ nova. `eventos.csv` fica sem conversão de fim de linha (`.gitattributes`), para
 máquina. O ensaio de 07/11/2026 (pacote 4) rodou com o comando anterior, `python -m avaliacao.execucao --ensaio`,
 retirado no pacote 5; a linha dele fica em `execucoes.tsv`.
 
+**Pacote 6a e a *tag* do manifesto.** Os campos do 6a entraram no manifesto no mesmo *commit* do código que os usa, e
+não num *commit* anterior; a ordem fica declarada aqui e no ADR-0014 do repositório do texto. O nome da *tag* exigida mora
+só em `[estudo] tag` (hoje `manifesto-v2`), que vem antes de qualquer execução. A Fase 1 não muda de número com o 6a
+(a LREN3 não tem linha repetida nem tipo listado), mas a reprodução muda de bytes: o SHA-256 de `eventos.csv` registrado
+em `execucoes.tsv` passou de `81cc8f…` para `20950a…`, e o arquivo do portal passa a ser exigido em toda execução.
+
+**Estado do 6a (07/11/2026).** A conciliação fecha nos sete ativos desde 07/11/2026: a ITSA4 de
+30/05/2018 é uma bonificação de 10%, o DISMES que pula dois na ITSA4 em 26/04/2012 é bonificação mais subscrição
+(`notas_dismes`) e os seis grupos de linhas repetidas são parcelas reais (`repetidos_somam`), cada um com a fonte da
+companhia anotada no manifesto. Os 15 eventos novos do `eventos.csv` foram conferidos em 07/11/2026 contra os
+documentos (data de posição, data ex no COTAHIST e proporção) e estão com `conferido = sim`; o teste
+`test_o_6a_fecha_nos_sete_ativos` deixou de ser `xfail`. Falta a *tag* `manifesto-v2` antes de rodar a Fase 1 de novo.
+
 ## Regressão (`tests/ouro/`)
 
 Confere o leitor e o estado do dia contra números já publicados no texto (R-1, R-2, R-3 e R-7), o fechamento "com" dos
@@ -113,7 +132,10 @@ origem; depois do ajuste ela muda por construção). O estado do produto é comp
 Sobre a LREN3 ajustada, o T3 e o T6 conferem que truncar a série e acrescentar um evento posterior não mudam os
 atributos de dias anteriores. O oráculo é uma cópia fixada por SHA-256 do script de 28/09, em
 `tests/ouro/original/`, com a origem em `ORIGEM.md`; o produto não a importa. `python tests/ouro/gerar_ouro.py` grava
-`tests/ouro/diferenca-filtro.txt`, que compara o filtro do produto com o desse script.
+`tests/ouro/diferenca-filtro.txt`, que compara o filtro do produto com o desse script, e grava a conciliação de eventos
+dos sete ativos: `mudancas.csv` (toda mudança de DISMES, com a situação), `descartes.csv`, `mudancas-sem-salto.csv` (com
+a limitação no cabeçalho), `listados.csv` (datas de `RENDIMENTO` da PETR4; a tabela do relatório vem no pacote 9) e
+`conciliacao-pendencias.txt`.
 
 ## Estado
 
