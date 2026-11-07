@@ -19,15 +19,19 @@ _PRECOS = {
     "fechamento": slice(108, 121),
 }
 _FATCOT = slice(210, 217)
+_ISIN = slice(230, 242)  # CODISI
+_DISMES = slice(242, 245)  # número de sequência do papel no estado de direito vigente (layout, p. 6)
 
 COLUNAS = ["ativo", "data", *_PRECOS]
+COLUNAS_DIREITO = ["isin", "dismes"]  # só com `direito=True`: entrada da conciliação de eventos (pacote 6a)
 
 
-def ler_cotahist(linhas: Iterable[str], ativos: Iterable[str], mercado: str) -> pd.DataFrame:
+def ler_cotahist(linhas: Iterable[str], ativos: Iterable[str], mercado: str, direito: bool = False) -> pd.DataFrame:
     """Registros de cotação (tipo 01) dos ativos pedidos, no mercado pedido, na ordem do arquivo.
 
     Os preços vêm com duas casas implícitas e são divididos pelo fator de cotação. O mercado vem do manifesto
-    (`[ativos] mercado`), sem valor padrão aqui.
+    (`[ativos] mercado`), sem valor padrão aqui. Com `direito=True`, vêm também o ISIN e o DISMES, que muda a
+    cada provento ou evento de capital; o DISMES fica como inteiro.
     """
     procurados = set(ativos)
     registros = []
@@ -41,13 +45,18 @@ def ler_cotahist(linhas: Iterable[str], ativos: Iterable[str], mercado: str) -> 
         registro = {"ativo": codigo, "data": linha[_DATA]}
         for nome, campo in _PRECOS.items():
             registro[nome] = int(linha[campo]) / 100 / fator
+        if direito:
+            registro["isin"] = linha[_ISIN]
+            registro["dismes"] = int(linha[_DISMES])
         registros.append(registro)
-    painel = pd.DataFrame(registros, columns=COLUNAS)
+    painel = pd.DataFrame(registros, columns=COLUNAS + (COLUNAS_DIREITO if direito else []))
     painel["data"] = pd.to_datetime(painel["data"], format="%Y%m%d")
     return painel
 
 
-def ler_zips(caminhos: Iterable[Path], ativos: Iterable[str], mercado: str, codificacao: str) -> pd.DataFrame:
+def ler_zips(
+    caminhos: Iterable[Path], ativos: Iterable[str], mercado: str, codificacao: str, direito: bool = False
+) -> pd.DataFrame:
     """Lê o único arquivo de texto de cada ZIP anual e devolve os registros em ordem de ativo e data.
 
     Mercado e codificação vêm do manifesto (`[ativos] mercado`, `[dados] codificacao`), sem valor padrão aqui.
@@ -64,7 +73,7 @@ def ler_zips(caminhos: Iterable[Path], ativos: Iterable[str], mercado: str, codi
             if len(nomes) != 1:
                 raise ValueError(f"{caminho} tem {len(nomes)} arquivos; esperado 1")
             with pacote.open(nomes[0]) as bruto:
-                partes.append(ler_cotahist(io.TextIOWrapper(bruto, encoding=codificacao), ativos, mercado))
+                partes.append(ler_cotahist(io.TextIOWrapper(bruto, encoding=codificacao), ativos, mercado, direito))
     return pd.concat(partes).sort_values(["ativo", "data"], kind="stable", ignore_index=True)
 
 

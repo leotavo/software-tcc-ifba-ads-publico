@@ -4,3 +4,17 @@ LREN3,bonificacao,03/05/2017,04/05/2017,10,11,https://ri.lojasrenner.com.br/info
 LREN3,bonificacao,30/04/2019,02/05/2019,10,11,https://ri.lojasrenner.com.br/info-aos-investidores/eventos-societarios/,AGE de 30/04/2019,sim
 LREN3,bonificacao,04/11/2021,05/11/2021,10,11,https://ri.lojasrenner.com.br/info-aos-investidores/eventos-societarios/,AGE de 04/11/2021,sim
 LREN3,bonificacao,11/12/2024,12/12/2024,10,11,https://ri.lojasrenner.com.br/info-aos-investidores/eventos-societarios/,AGE de 11/12/2024,sim
+ITSA4,bonificacao,26/04/2012,27/04/2012,10,11,https://ri.itausa.com.br/informacoes-financeiras/remuneracao-aos-acionistas/,bonificacao de 10% (tabela de remuneracao do RI),nao
+ITSA4,bonificacao,30/04/2013,02/05/2013,10,11,https://ri.itausa.com.br/informacoes-financeiras/remuneracao-aos-acionistas/,bonificacao de 10% (tabela de remuneracao do RI),nao
+ITSA4,bonificacao,02/05/2014,05/05/2014,10,11,https://ri.itausa.com.br/informacoes-financeiras/remuneracao-aos-acionistas/,bonificacao de 10% com posicao de 02/05/2014 (tabela do RI),nao
+ITSA4,bonificacao,04/05/2015,05/05/2015,10,11,https://ri.itausa.com.br/informacoes-financeiras/remuneracao-aos-acionistas/,"bonificacao de 10% (a tabela do RI traz posicao 04/05/2016, que o DISMES mostra ser 2015)",nao
+ITSA4,bonificacao,29/04/2016,02/05/2016,10,11,https://ri.itausa.com.br/informacoes-financeiras/remuneracao-aos-acionistas/,bonificacao de 10% (tabela de remuneracao do RI),nao
+ITSA4,bonificacao,20/12/2021,21/12/2021,20,21,https://ri.itausa.com.br/informacoes-financeiras/remuneracao-aos-acionistas/,bonificacao de 5% (tabela de remuneracao do RI),nao
+ITSA4,bonificacao,10/11/2022,11/11/2022,10,11,https://ri.itausa.com.br/informacoes-financeiras/remuneracao-aos-acionistas/,bonificacao de 10% (tabela de remuneracao do RI),nao
+ITSA4,bonificacao,27/11/2023,28/11/2023,20,21,https://ri.itausa.com.br/informacoes-financeiras/remuneracao-aos-acionistas/,bonificacao de 5% (tabela de remuneracao do RI),nao
+ITSA4,bonificacao,02/12/2024,03/12/2024,20,21,https://ri.itausa.com.br/informacoes-financeiras/remuneracao-aos-acionistas/,bonificacao de 5% (tabela de remuneracao do RI),nao
+ITSA4,bonificacao,18/12/2025,19/12/2025,50,51,https://ri.itausa.com.br/informacoes-financeiras/remuneracao-aos-acionistas/,bonificacao de 2% (RI e portal: BONIFICACAO 2),nao
+EQTL3,cisao,24/08/2010,25/08/2010,1,1,coleta de 07/11/2026 do portal da B3 (dados/eventos_portal_b3.csv),CIS RED CAP aprovada em 29/04/2010 (Redentor); fator em [eventos.cisao],nao
+EQTL3,desdobramento,27/11/2019,28/11/2019,1,5,coleta de 07/11/2026 do portal da B3 (dados/eventos_portal_b3.csv),DESDOBRAMENTO 400 aprovado em 27/11/2019,nao
+TOTS3,desdobramento,21/03/2011,22/03/2011,1,5,RI da TOTVS (perguntas frequentes; aviso original nao localizado),desdobramento 1 para 5 (razao de preco 4;95),nao
+TOTS3,desdobramento,30/04/2020,04/05/2020,1,3,coleta de 07/11/2026 do portal da B3 (dados/eventos_portal_b3.csv),DESDOBRAMENTO 200 aprovado em 27/04/2020,nao

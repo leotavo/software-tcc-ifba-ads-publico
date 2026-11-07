@@ -69,8 +69,8 @@ def lren3_bruta(painel_bruto):
 @pytest.fixture(scope="session")
 def lren3_tabela(valores, dados_conferidos, lren3_bruta):
     """Fatores dos 73 proventos e dos cinco eventos de capital da LREN3 (pacote 2)."""
-    proventos = ler_proventos(dados_conferidos / valores["dados"]["proventos"], "LREN3")
-    capital = ler_capital(manifesto.RAIZ / valores["eventos"]["capital"], "LREN3")
+    proventos = ler_proventos(dados_conferidos / valores["dados"]["proventos"], "LREN3", valores["eventos"])
+    capital = ler_capital(manifesto.RAIZ / valores["eventos"]["capital"], "LREN3", valores["eventos"]["cisao"])
     return fatores(lren3_bruta, proventos, capital)
 
 

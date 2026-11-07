@@ -150,6 +150,22 @@ jcp = "bruto"
 fonte_primaria = "coleta de 10/10/2026 no portal de empresas listadas da B3 (dados/proventos_b3.csv)"
 capital = "eventos.csv" # desdobramentos, grupamentos e bonificações, com fonte; no git (03/11/2026, pacote 2)
 tolerancia_razao = 0.03 # razão abertura "ex" / fechamento "com" contra o fator do evento (03/11/2026, pacote 2)
+# Pacote 6a (07/11/2026, ADR-0014 do repositório do texto): campos acrescentados; nenhum valor acima mudou.
+tipos_provento = ["DIVIDENDO", "JRS CAP PROPRIO", "RENDIMENTO", "REST CAP DIN"] # lista fechada; outro tipo para a execução
+tipos_listados = ["RENDIMENTO", "REST CAP DIN"] # entram como dividendo, sem conferência no RI, e saem listados no relatório
+repetidos_somam = [] # grupos de linhas idênticas da coleta que são parcelas reais: "ATIVO dd/mm/aaaa valor", decididos contra o aviso aos acionistas
+repetidos_unicos = [] # grupos de linhas idênticas que são repetição da coleta (contam uma vez); grupo da série fora das duas listas para a execução
+limite_salto = 0.03
+salto = "abertura do primeiro pregao ex / fechamento do ultimo dia com - 1"
+residuo = "salto + provento da classe no ultimo dia com / fechamento com"
+candidata = "mudanca de DISMES com |salto| >= limite_salto E (sem provento no ultimo dia com OU |residuo| >= limite_salto)"
+descarte = "candidata sem linha em eventos.csv, fora do portal, com |residuo - retorno do BOVA11 no mesmo pregao| < limite_salto; fora disso para a execucao"
+rotulos_portal = ["BONIFICACAO", "DESDOBRAMENTO", "GRUPAMENTO", "CIS RED CAP"] # filtrados pelo ISIN do ativo, sem repetição
+fator_portal = "BONIFICACAO e DESDOBRAMENTO em percentual acrescido: acoes depois / antes = 1 + factor / 100 (400 = 1 para 5)"
+cisao_isenta_razao = true # a cisão fura a tolerância da razão (-4,28% na EQTL3); é o quarto tipo de evento de capital
+
+[eventos.cisao] # fator decidido pelo autor em 07/11/2026 (painel 86, B2 adotado): fechamento, não abertura (0,603)
+EQTL3 = { data_com = "24/08/2010", fator = 0.591, base = "fechamento ex / fechamento com" }
 
 [t9]
 ativo = "LREN3"
@@ -171,6 +187,7 @@ pasta = "dados" # fora do git (direitos e tamanho); só nome e SHA-256 aqui
 cotahist = "COTAHIST_A{ano}.ZIP" # arquivo anual da B3, um TXT dentro, de ano_inicio a ano_fim
 codificacao = "latin-1"
 proventos = "proventos_b3.csv" # coleta de 10/10/2026 no portal da B3; mesmo SHA-256 do manifesto da coleta
+portal_eventos = "eventos_portal_b3.csv" # stockDividends do portal da B3, coleta de 07/11/2026 (pacote 6a)
 
 [dados.sha256]
 "COTAHIST_A2010.ZIP" = "65637311ced65ba54a617ab9cc2543974fdd4ed0ce416a5235e01b2f1aae66f5"
@@ -190,3 +207,4 @@ proventos = "proventos_b3.csv" # coleta de 10/10/2026 no portal da B3; mesmo SHA
 "COTAHIST_A2024.ZIP" = "96a003d10fab0fa2ace0c64cdc2b892b4c111adf9da8e538aa0b28437bd2a172"
 "COTAHIST_A2025.ZIP" = "6cc0ad851c8f605ca30418acac48be81f1767f6ed05b4f563772d06ae448047d"
 "proventos_b3.csv" = "5f0c9152dab893de8644e57e53962ceb8d7fd79032b5cd6425b33ed40ece8b95"
+"eventos_portal_b3.csv" = "a99c035d54d69de49c1b182a31b96dea6004542ee7f3babaaacf9d35727073a2"

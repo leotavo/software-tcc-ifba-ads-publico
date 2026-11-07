@@ -75,10 +75,10 @@ def montar_painel(valores: dict, ate: pd.Timestamp | None = None) -> pd.DataFram
     conferir(bruto)
     if ate is not None:
         bruto = bruto[bruto["data"] < ate].reset_index(drop=True)
-    capital = ler_capital(manifesto.RAIZ / valores["eventos"]["capital"], ATIVO)
+    capital = ler_capital(manifesto.RAIZ / valores["eventos"]["capital"], ATIVO, valores["eventos"]["cisao"])
     if not pendentes(capital).empty:
         raise RuntimeError(f"eventos de capital não conferidos: {pendentes(capital)['data_com'].dt.date.tolist()}")
-    proventos = ler_proventos(manifesto.pasta_dados(valores) / valores["dados"]["proventos"], ATIVO)
+    proventos = ler_proventos(manifesto.pasta_dados(valores) / valores["dados"]["proventos"], ATIVO, valores["eventos"])
     serie = bruto[bruto["ativo"] == ATIVO].reset_index(drop=True)
     painel = ajustar(serie, fatores(serie, proventos, capital))
     ref = bruto[bruto["ativo"] == referencia].reset_index(drop=True)

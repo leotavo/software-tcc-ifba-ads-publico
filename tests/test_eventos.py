@@ -159,7 +159,7 @@ def test_serie_com_mais_de_um_ativo_ou_fora_de_ordem_para(tmp_path):
 @pytest.mark.rf("RF02", "RF03")
 def test_arquivo_de_capital_sem_fonte_ou_com_tipo_estranho_para(tmp_path):
     with pytest.raises(ValueError, match="tipo"):
-        capital_de(tmp_path, "LREN3,cisao,05/01/2015,06/01/2015,1,1,ri,AGE,nao")
+        capital_de(tmp_path, "LREN3,fusao,05/01/2015,06/01/2015,1,1,ri,AGE,nao")
     with pytest.raises(ValueError, match="fonte"):
         capital_de(tmp_path, "LREN3,bonificacao,05/01/2015,06/01/2015,10,11,,AGE,nao")
     with pytest.raises(ValueError, match="colunas"):
