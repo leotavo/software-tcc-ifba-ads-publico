@@ -3,13 +3,15 @@
 # Mudar qualquer valor depois deste commit exige um ADR novo. Campo acrescentado antes da fatia
 # que o usa não é mudança de valor (ADR-0013 §6e, emenda c); cada um entra em commit datado.
 # Caminho e SHA-256 dos dados entraram no pacote 1 da fatia R1 (03/11/2026), quando os arquivos
-# foram lidos pela primeira vez; a segunda fonte de proventos entra na fatia R2, antes do ajuste
-# por eventos.
+# foram lidos pela primeira vez. A segunda fonte de proventos saiu como limitação (decisão do autor de
+# 07/11/2026, ADR-0014 do repositório do texto). Os campos do pacote 6a entraram no mesmo commit do código que
+# os usa, e não num commit anterior (crítica do 6a, A4); a tag manifesto-v2 vem antes de qualquer execução.
 
 [estudo]
 objetivo = "descritivo"
 analise = "nao confirmatoria" # não é cega: houve contas preliminares sobre o período de teste
 adr = "ADR-0013"
+tag = "manifesto-v2" # tag anotada exigida antes de rodar 2015 em diante (ADR-0013 §6e, f; ADR-0014); único lugar do nome
 
 [ativos]
 codigos = ["ABEV3", "EQTL3", "ITSA4", "TOTS3", "LREN3", "PETR4", "BOVA11"]
@@ -152,20 +154,28 @@ capital = "eventos.csv" # desdobramentos, grupamentos e bonificações, com font
 tolerancia_razao = 0.03 # razão abertura "ex" / fechamento "com" contra o fator do evento (03/11/2026, pacote 2)
 # Pacote 6a (07/11/2026, ADR-0014 do repositório do texto): campos acrescentados; nenhum valor acima mudou.
 tipos_provento = ["DIVIDENDO", "JRS CAP PROPRIO", "RENDIMENTO", "REST CAP DIN"] # lista fechada; outro tipo para a execução
-tipos_listados = ["RENDIMENTO", "REST CAP DIN"] # entram como dividendo, sem conferência no RI, e saem listados no relatório
-repetidos_somam = [] # grupos de linhas idênticas da coleta que são parcelas reais: "ATIVO dd/mm/aaaa valor", decididos contra o aviso aos acionistas
-repetidos_unicos = [] # grupos de linhas idênticas que são repetição da coleta (contam uma vez); grupo da série fora das duas listas para a execução
+tipos_listados = ["RENDIMENTO", "REST CAP DIN"] # entram como dividendo, sem conferência no RI; listados em tests/ouro/listados.csv, tabela no relatório no pacote 9
+repetidos_somam = [] # grupos repetidos que são parcelas reais: "ATIVO dd/mm/aaaa valor TIPO" (mesmo ativo, classe, data com, valor e tipo), decididos contra o aviso aos acionistas
+repetidos_unicos = [] # grupos repetidos que são repetição da coleta (contam uma vez); grupo da série fora das duas listas para a execução; chave órfã ou nas duas listas também para
 limite_salto = 0.03
 salto = "abertura do primeiro pregao ex / fechamento do ultimo dia com - 1"
 residuo = "salto + provento da classe no ultimo dia com / fechamento com"
 candidata = "mudanca de DISMES com |salto| >= limite_salto E (sem provento no ultimo dia com OU |residuo| >= limite_salto)"
 descarte = "candidata sem linha em eventos.csv, fora do portal, com |residuo - retorno do BOVA11 no mesmo pregao| < limite_salto; fora disso para a execucao"
-rotulos_portal = ["BONIFICACAO", "DESDOBRAMENTO", "GRUPAMENTO", "CIS RED CAP"] # filtrados pelo ISIN do ativo, sem repetição
-fator_portal = "BONIFICACAO e DESDOBRAMENTO em percentual acrescido: acoes depois / antes = 1 + factor / 100 (400 = 1 para 5)"
-cisao_isenta_razao = true # a cisão fura a tolerância da razão (-4,28% na EQTL3); é o quarto tipo de evento de capital
+emissoras_portal = ["ABEV", "EQTL", "ITSA", "LREN", "PETR", "TOTS"] # consultadas em 07/11/2026, HTTP 200; ABEV com zero stockDividends (coleta_p6.log.tsv, repositório do texto)
+rotulos_percentuais = ["BONIFICACAO", "DESDOBRAMENTO"] # factor em percentual acrescido: acoes depois / antes = 1 + factor / 100 (400 = 1 para 5)
+tolerancia_portal = 1e-6 # razão de ações do portal contra a de eventos.csv (relativa); acima disso para a execução
+notas_dismes = {} # "ATIVO dd/mm/aaaa" = motivo: DISMES que pula mais de um número sem provento e evento juntos
+cisao_isenta_razao = true # a cisão fura a tolerância da razão (+6,57% na EQTL3 com o fator 0,591); é o quarto tipo de evento de capital
 
-[eventos.cisao] # fator decidido pelo autor em 07/11/2026 (painel 86, B2 adotado): fechamento, não abertura (0,603)
-EQTL3 = { data_com = "24/08/2010", fator = 0.591, base = "fechamento ex / fechamento com" }
+[eventos.rotulos_portal] # rótulo do portal -> tipo de eventos.csv; rótulo fora daqui, no ISIN do ativo, para a execução
+"BONIFICACAO" = "bonificacao"
+"DESDOBRAMENTO" = "desdobramento"
+"GRUPAMENTO" = "grupamento"
+"CIS RED CAP" = "cisao"
+
+[eventos.cisao] # fator decidido pelo autor em 07/11/2026 (painel 86, B2 adotado); a razão de abertura desvia +6,57% (isenta)
+EQTL3 = { data_com = "24/08/2010", fator = 0.591, base = "fechamento EQTL3 ex / (fechamento EQTL3 ex + fechamento RDTR3 ex)" }
 
 [t9]
 ativo = "LREN3"

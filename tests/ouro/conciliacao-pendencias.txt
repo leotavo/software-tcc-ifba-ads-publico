@@ -1,0 +1,4 @@
+ITSA4: conciliação de eventos:
+  DISMES pula 2 em 2012-04-26 sem provento e evento juntos, nem nota
+  DISMES pula 2 em 2018-05-30 sem provento e evento juntos, nem nota
+  candidata sem documento em 2018-05-30: salto -0.0650, resíduo -0.0637, BOVA11 +0.0092

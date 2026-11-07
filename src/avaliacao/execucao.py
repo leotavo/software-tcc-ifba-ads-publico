@@ -19,7 +19,7 @@ from avaliacao.alvo import fim_do_rotulo, rotular
 from avaliacao.atributos import calcular, colunas
 from avaliacao.dados import conferir, ler_zips
 from avaliacao.estado import estado_do_dia
-from avaliacao.eventos import ajustar, fatores, ler_capital, ler_proventos, pendentes
+from avaliacao.eventos import ajustar, conferir_regras, fatores, ler_capital, ler_proventos, pendentes
 from avaliacao.modelos import linhas_elegiveis, prever, treinar_janela
 from avaliacao.particao import janelas_de_teste, origens_de_validacao, particionar
 
@@ -75,6 +75,11 @@ def montar_painel(valores: dict, ate: pd.Timestamp | None = None) -> pd.DataFram
     conferir(bruto)
     if ate is not None:
         bruto = bruto[bruto["data"] < ate].reset_index(drop=True)
+    conferir_regras(
+        manifesto.pasta_dados(valores) / valores["dados"]["proventos"],
+        manifesto.RAIZ / valores["eventos"]["capital"],
+        valores["eventos"],
+    )
     capital = ler_capital(manifesto.RAIZ / valores["eventos"]["capital"], ATIVO, valores["eventos"]["cisao"])
     if not pendentes(capital).empty:
         raise RuntimeError(f"eventos de capital não conferidos: {pendentes(capital)['data_com'].dt.date.tolist()}")
