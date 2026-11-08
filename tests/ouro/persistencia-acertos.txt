@@ -1,17 +1,28 @@
 # Persistência dos acertos nas validações de 2013 e 2014
 
-Autocorrelação da taxa de acerto diária de cada tipo de dia (datas daquele tipo em sequência, dentro de cada
-validação; média das duas). Configuração escolhida de cada modelo; árvore e RF pela média das sementes
-por data.
+Início 2026-11-08T07:27:10-03:00; commit 35695d5; python=3.14.4;numpy=2.4.4;pandas=3.0.2;scikit-learn=1.8.0.
+
+Autocorrelação da taxa de acerto diária de cada tipo de dia, dentro de cada validação (média das duas).
+Configuração escolhida de cada modelo; árvore e RF pela média das sementes por data. Duas sequências
+(crítica do pacote 8, A7): `encostada` = só as datas do tipo, uma depois da outra; `calendario` = todas as
+datas, com lacuna nas do outro tipo (cada par conta só se as duas datas são do tipo), como nos blocos.
 Não toca 2015 em diante. O bloco de 10 continua decidindo (painel 87); este número é só publicado.
 
-| modelo | tipo de dia | r1 | r2 | r3 | r4 | r5 | r6 | r7 | r8 | r9 | r10 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| logistica | alta | +0.429 | +0.098 | -0.027 | -0.108 | -0.043 | +0.064 | -0.028 | -0.062 | -0.039 | -0.098 |
-| logistica | baixa | +0.434 | +0.228 | +0.127 | +0.038 | -0.059 | +0.054 | +0.005 | +0.020 | +0.033 | +0.032 |
-| arvore | alta | +0.342 | +0.126 | -0.066 | -0.202 | -0.181 | -0.100 | -0.183 | -0.100 | -0.089 | -0.024 |
-| arvore | baixa | +0.271 | +0.100 | +0.080 | +0.073 | -0.014 | -0.020 | -0.057 | -0.050 | -0.159 | -0.104 |
-| random_forest | alta | +0.315 | +0.051 | -0.038 | +0.008 | +0.019 | -0.054 | -0.088 | -0.103 | +0.029 | -0.029 |
-| random_forest | baixa | +0.289 | +0.093 | +0.056 | -0.019 | -0.065 | -0.011 | -0.010 | +0.015 | -0.050 | +0.026 |
-| hist_gradient_boosting | alta | +0.145 | -0.019 | -0.088 | +0.049 | -0.020 | +0.013 | -0.058 | -0.136 | -0.062 | +0.123 |
-| hist_gradient_boosting | baixa | +0.221 | +0.076 | +0.061 | +0.047 | -0.020 | +0.035 | +0.028 | -0.051 | +0.017 | +0.061 |
+| modelo | tipo de dia | sequência | r1 | r2 | r3 | r4 | r5 | r6 | r7 | r8 | r9 | r10 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| logistica | alta | encostada | +0.429 | +0.098 | -0.027 | -0.108 | -0.043 | +0.064 | -0.028 | -0.062 | -0.039 | -0.098 |
+| logistica | alta | calendario | +0.465 | +0.203 | +0.052 | -0.061 | -0.087 | -0.022 | -0.165 | -0.155 | -0.072 | -0.084 |
+| logistica | baixa | encostada | +0.434 | +0.228 | +0.127 | +0.038 | -0.059 | +0.054 | +0.005 | +0.020 | +0.033 | +0.032 |
+| logistica | baixa | calendario | +0.460 | +0.264 | +0.128 | +0.029 | -0.043 | +0.084 | +0.054 | +0.067 | +0.067 | +0.055 |
+| arvore | alta | encostada | +0.342 | +0.126 | -0.066 | -0.202 | -0.181 | -0.100 | -0.183 | -0.100 | -0.089 | -0.024 |
+| arvore | alta | calendario | +0.361 | +0.181 | -0.030 | -0.230 | -0.257 | -0.248 | -0.269 | -0.115 | +0.021 | +0.029 |
+| arvore | baixa | encostada | +0.271 | +0.100 | +0.080 | +0.073 | -0.014 | -0.020 | -0.057 | -0.050 | -0.159 | -0.104 |
+| arvore | baixa | calendario | +0.276 | +0.111 | +0.074 | +0.081 | +0.055 | -0.006 | -0.084 | +0.009 | -0.147 | -0.072 |
+| random_forest | alta | encostada | +0.315 | +0.051 | -0.038 | +0.008 | +0.019 | -0.054 | -0.088 | -0.103 | +0.029 | -0.029 |
+| random_forest | alta | calendario | +0.333 | +0.105 | +0.012 | +0.005 | -0.155 | -0.088 | -0.072 | -0.199 | -0.061 | -0.130 |
+| random_forest | baixa | encostada | +0.289 | +0.093 | +0.056 | -0.019 | -0.065 | -0.011 | -0.010 | +0.015 | -0.050 | +0.026 |
+| random_forest | baixa | calendario | +0.318 | +0.138 | +0.064 | -0.004 | -0.055 | -0.041 | -0.010 | +0.010 | -0.084 | +0.080 |
+| hist_gradient_boosting | alta | encostada | +0.145 | -0.019 | -0.088 | +0.049 | -0.020 | +0.013 | -0.058 | -0.136 | -0.062 | +0.123 |
+| hist_gradient_boosting | alta | calendario | +0.180 | +0.063 | -0.045 | +0.073 | -0.079 | -0.024 | +0.037 | -0.142 | -0.035 | -0.013 |
+| hist_gradient_boosting | baixa | encostada | +0.221 | +0.076 | +0.061 | +0.047 | -0.020 | +0.035 | +0.028 | -0.051 | +0.017 | +0.061 |
+| hist_gradient_boosting | baixa | calendario | +0.252 | +0.086 | +0.027 | +0.059 | -0.019 | +0.020 | +0.101 | -0.055 | +0.018 | +0.098 |
