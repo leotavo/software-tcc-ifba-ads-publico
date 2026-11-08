@@ -34,7 +34,7 @@ from avaliacao.eventos import (
 )
 from avaliacao.medida import ab_das_validacoes, escolher
 from avaliacao.modelos import linhas_elegiveis, parametro_da_grade, prever, sementes_do_corte, treinar_janela
-from avaliacao.particao import janelas_de_teste, origens_de_validacao, particionar
+from avaliacao.particao import conferir_sem_vazamento, janelas_de_teste, origens_de_validacao, particionar
 
 ATIVO = "LREN3"  # fatia R1; os outros ativos entram na Fase 2
 MODELO = "logistica"
@@ -137,31 +137,35 @@ def montar_painel(valores: dict, ate: pd.Timestamp | None = None, ativos: list[s
 
 
 def marcar_saltos(painel: pd.DataFrame, valores: dict) -> pd.DataFrame:
-    """Alarme de saltos (RF05) na série ajustada do ativo do painel e no BOVA11, que define o estado do dia.
+    """Alarme de saltos (RF05) na série ajustada de cada ativo do painel e no BOVA11, que define o estado do dia.
 
     Regras em `eventos.saltos_marcados`, com `limite_salto_alarme`, `tolerancia_razao` e `cisao_isenta_razao` do
-    manifesto. O BOVA11 entra bruto e sem evento de capital, como em `montar_painel`. Só alarme: a lista vai para
-    `saltos-marcados.csv` da execução e a contagem, para o relatório; o dia marcado é conferido à mão.
+    manifesto. Aceita o painel da LREN3 (Fase 1), em que o BOVA11 é lido à parte, ou um painel que já traz o BOVA11
+    (o conjunto da Fase 2): aí cada ativo é marcado na própria série, com os próprios eventos de capital (crítica do
+    pacote 7, A5: nunca a série empilhada). O BOVA11 entra bruto e sem evento de capital, como em `montar_painel`. Só
+    alarme: a lista vai para `saltos-marcados.csv` da execução e a contagem, para o relatório; o dia é conferido à mão.
     """
-    if set(painel["ativo"]) != {ATIVO}:  # crítica do pacote 7, A5: o painel conjunto empilharia séries de ativos
-        raise ValueError(
-            f"marcar_saltos só aceita o painel da {ATIVO} até a Fase 2 ligar o comando; "
-            f"veio {sorted(set(painel['ativo']))}"
-        )
     ev = valores["eventos"]
     ativos = valores["ativos"]
     referencia = ativos["referencia_estado"]
-    bova = ler_zips(
-        manifesto.arquivos_cotahist(valores), [referencia], ativos["mercado"], valores["dados"]["codificacao"]
-    )
-    bova = bova[bova["data"] <= painel["data"].max()].reset_index(drop=True)
+    codigos = list(dict.fromkeys(painel["ativo"]))
+    if codigos != [ATIVO] and referencia not in codigos:
+        raise ValueError(f"marcar_saltos aceita o painel da {ATIVO} ou um painel com {referencia}; veio {codigos}")
     sem_capital = pd.DataFrame({"data_ex": pd.to_datetime([]), "tipo": pd.Series([], dtype=str)})
-    capital = ler_capital(manifesto.RAIZ / ev["capital"], ATIVO, ev["cisao"])
     regras = (ev["limite_salto_alarme"], ev["tolerancia_razao"], ev["cisao_isenta_razao"])
-    partes = [
-        saltos_marcados(painel[COLUNAS_AJUSTADAS].reset_index(drop=True), capital, *regras),
-        saltos_marcados(bova[COLUNAS_AJUSTADAS], sem_capital, *regras),
-    ]
+    partes = []
+    for codigo in codigos:
+        serie = painel.loc[painel["ativo"] == codigo, COLUNAS_AJUSTADAS].reset_index(drop=True)
+        capital = (
+            sem_capital if codigo == referencia else ler_capital(manifesto.RAIZ / ev["capital"], codigo, ev["cisao"])
+        )
+        partes.append(saltos_marcados(serie, capital, *regras))
+    if referencia not in codigos:
+        bova = ler_zips(
+            manifesto.arquivos_cotahist(valores), [referencia], ativos["mercado"], valores["dados"]["codificacao"]
+        )
+        bova = bova[bova["data"] <= painel["data"].max()].reset_index(drop=True)
+        partes.append(saltos_marcados(bova[COLUNAS_AJUSTADAS], sem_capital, *regras))
     return pd.concat(partes, ignore_index=True)
 
 
@@ -206,7 +210,9 @@ def prever_corte_modelo(
     A partição corta por data e purga, com o limite de rótulo que `limite_do_corte` tira do corte e do manifesto;
     `linhas_elegiveis` decide o que entra, no treino (dentro de `treinar_janela`) e na avaliação (aqui). Árvore e RF
     treinam uma vez por semente (`sementes_do_corte`, com `indice_janela` nas janelas de teste) e cada linha avaliada
-    sai uma vez por semente, com a coluna `semente`; nos outros dois, `semente` fica vazia (RF11, RF14). As linhas que
+    sai uma vez por semente, com a coluna `semente` (a usada no treino) e `semente_manifesto` (a do manifesto, sem o
+    índice da janela: é ela que identifica a execução entre as janelas; crítica do pacote 9, A1); nos outros dois, as
+    duas ficam vazias (RF11, RF14). As linhas que
     entram no *fit* e na avaliação não dependem da semente. Com `contagem`, acrescenta a ela uma linha por ativo do
     painel: linhas no *fit*, linhas avaliadas e aquecimento fora (RF12; crítica do pacote 7, A3).
     """
@@ -237,6 +243,9 @@ def prever_corte_modelo(
                 {
                     **base,
                     "semente": pd.array([semente] * len(linhas), dtype="Int64"),
+                    "semente_manifesto": pd.array(
+                        [None if semente is None else semente - (indice_janela or 0)] * len(linhas), dtype="Int64"
+                    ),
                     "rotulo": linhas["rotulo"].astype(int),
                     **{nome: linhas[nome] for nome in colunas_estado(valores)},
                     "escore": escore,
@@ -282,7 +291,7 @@ def prever_corte(
                 {"janela": linha["janela"], "C": linha["valor"]}
                 | {k: v for k, v in linha.items() if k not in ("janela", "modelo", "valor")}
             )
-    previsoes = previsoes.drop(columns=["parametro", "semente"]).rename(columns={"valor": "C"})
+    previsoes = previsoes.drop(columns=["parametro", "semente", "semente_manifesto"]).rename(columns={"valor": "C"})
     return previsoes.astype({"C": float}), fora
 
 
@@ -430,6 +439,139 @@ def previsoes_de_teste_do_modelo(
         )
         partes.append(previsoes)
     return pd.concat(partes, ignore_index=True), aquecimento
+
+
+def previsoes_de_teste_dos_modelos(
+    painel: pd.DataFrame, escolhas: dict[str, object], valores: dict, referencias: dict[str, str]
+) -> tuple[pd.DataFrame, dict[str, dict[str, int]]]:
+    """Previsões dos quatro modelos nas 22 janelas, cada um com o valor escolhido nas validações (pacote 9).
+
+    Ordem de `[grade.*]` do manifesto; para se `escolhas` não tiver exatamente esses modelos. O aquecimento fora é o
+    mesmo em todos os modelos (a partição não depende do modelo); para se diferir.
+    """
+    modelos = list(valores["grade"])
+    if list(escolhas) != modelos:
+        raise ValueError(f"escolhas para {list(escolhas)}; esperado {modelos}")
+    partes, aquecimento = [], None
+    for modelo in modelos:
+        previsoes, fora = previsoes_de_teste_do_modelo(painel, modelo, escolhas[modelo], valores, referencias)
+        if aquecimento is not None and fora != aquecimento:
+            raise RuntimeError(f"aquecimento fora de {modelo} difere do dos outros modelos")
+        aquecimento = fora
+        partes.append(previsoes)
+    return pd.concat(partes, ignore_index=True), aquecimento
+
+
+LINHA_DE_BASE = "linha_base"
+CORTES_DA_LINHA_DE_BASE = ("limiar", "taxa_global")  # crítica do pacote 9, A2: os dois cortes publicados
+
+
+def previsoes_da_linha_de_base(painel: pd.DataFrame, valores: dict, referencias: dict[str, str]) -> pd.DataFrame:
+    """Linha de base do RF39 nas 22 janelas: o escore de cada ativo-dia é a taxa de "sobe" do ativo no treino da janela.
+
+    O treino é o mesmo dos modelos: partição com purga (`particionar`, limite do corte de `limite_do_corte`), linhas de
+    `linhas_elegiveis` e a conferência de vazamento sobre elas. Dois cortes, ambos estritos (crítica do pacote 9, A2):
+    `limiar`, o limiar de decisão do manifesto (50%), e `taxa_global`, a taxa de "sobe" de todos os ativos no treino da
+    janela, que é onde cortaria um classificador que só conhece o ativo, treinado com pesos `balanced`. O corte vai
+    na coluna `parametro` e o valor dele em `valor`. Num tipo de dia, cada ativo tem previsão constante; a AB conjunta
+    passa de 50% só pela diferença de taxa-base entre os ativos. A AUC do escore não depende do corte. Para se um ativo
+    avaliado não tiver linha no treino. Mesmo esquema das previsões dos modelos (RF11), com `modelo = linha_base` e as
+    sementes vazias.
+    """
+    periodos = valores["periodos"]
+    cortes = janelas_de_teste(periodos["teste_inicio"], periodos["ano_fim"], periodos["janela_meses"])
+    limiar = valores["treino"]["limiar_decisao"]
+    partes = []
+    for indice, corte in enumerate(cortes):
+        janela = f"J{indice:02d}"
+        treino, avaliacao = particionar(painel, *corte, limite_rotulo=limite_do_corte(janela, corte, valores))
+        no_fit = treino[linhas_elegiveis(painel.loc[treino]).to_numpy()]
+        conferir_sem_vazamento(painel, no_fit, corte[0])
+        taxa = painel.loc[no_fit].groupby("ativo")["rotulo"].mean()
+        taxa_global = float(painel.loc[no_fit, "rotulo"].mean())
+        linhas = painel.loc[avaliacao[linhas_elegiveis(painel.loc[avaliacao]).to_numpy()]]
+        faltam = sorted(set(linhas["ativo"]) - set(taxa.index))
+        if faltam:
+            raise RuntimeError(f"{janela}: ativos sem linha no treino da linha de base: {faltam}")
+        escore = linhas["ativo"].map(taxa).to_numpy(dtype=float)
+        for corte, valor in zip(CORTES_DA_LINHA_DE_BASE, (limiar, taxa_global), strict=True):
+            partes.append(
+                pd.DataFrame(
+                    {
+                        "data": linhas["data"].dt.strftime("%Y-%m-%d"),
+                        "fim_rotulo": linhas["fim_rotulo"].dt.strftime("%Y-%m-%d"),
+                        **referencias,
+                        "ativo": linhas["ativo"],
+                        "janela": janela,
+                        "modelo": LINHA_DE_BASE,
+                        "parametro": corte,
+                        "valor": valor,
+                        "semente": pd.array([None] * len(linhas), dtype="Int64"),
+                        "semente_manifesto": pd.array([None] * len(linhas), dtype="Int64"),
+                        "rotulo": linhas["rotulo"].astype(int),
+                        **{nome: linhas[nome] for nome in colunas_estado(valores)},
+                        "escore": escore,
+                        "previsao": (escore > valor).astype(int),
+                    }
+                )
+            )
+    return pd.concat(partes, ignore_index=True)
+
+
+def proventos_listados(painel: pd.DataFrame, valores: dict) -> pd.DataFrame:
+    """Datas de provento com tipo de `[eventos] tipos_listados`, tratadas como dividendo sem conferência no RI.
+
+    O manifesto promete esta tabela no relatório do pacote 9 (crítica do pacote 9, A4). Uma linha por ativo e último dia
+    "com" dentro da série do ativo no painel (de antes do primeiro ao último pregão), com os tipos listados da data e o
+    valor somado da data, como o ajuste o usa. A referência do estado não tem proventos e fica de fora.
+    """
+    ev = valores["eventos"]
+    caminho = manifesto.pasta_dados(valores) / valores["dados"]["proventos"]
+    coleta = pd.read_csv(caminho, dtype=str, keep_default_na=False)
+    linhas = []
+    for codigo in dict.fromkeys(painel["ativo"]):
+        if codigo == valores["ativos"]["referencia_estado"]:
+            continue
+        datas = painel.loc[painel["ativo"] == codigo, "data"]
+        proventos = ler_proventos(caminho, codigo, ev)
+        dentro = (proventos["data_com"] >= datas.min()) & (proventos["data_com"] < datas.max()) & proventos["listado"]
+        do_ativo = coleta[(coleta["ticker"] == codigo) & coleta["corporateAction"].isin(ev["tipos_listados"])]
+        for _, provento in proventos[dentro].iterrows():
+            data = provento["data_com"].strftime("%d/%m/%Y")
+            tipos = sorted(set(do_ativo.loc[do_ativo["lastDatePriorEx"] == data, "corporateAction"]))
+            linhas.append(
+                {
+                    "ativo": codigo,
+                    "data_com": provento["data_com"].strftime("%Y-%m-%d"),
+                    "tipos": "+".join(tipos),
+                    "valor": float(provento["valor"]),
+                }
+            )
+    return pd.DataFrame(linhas, columns=["ativo", "data_com", "tipos", "valor"])
+
+
+def conferir_escolhas_da_tag(
+    campos: dict[str, str], escolhas: dict[str, object], selecao_sha256: str, atributos_sha256: str, tentativas: int
+) -> None:
+    """Para a Fase 2 completa se a seleção refeita difere da gravada na *tag* (campos `fase2.*`, ADR-0015).
+
+    Confere o valor de cada modelo (pelo `repr`, como a mensagem grava), o SHA-256 do `selecao.csv`, o da matriz de
+    atributos do painel canônico e o número de tentativas. Roda antes de montar o painel inteiro.
+    """
+    diferencas = [
+        f"{modelo}: {valor!r} contra {campos[modelo]}"
+        for modelo, valor in escolhas.items()
+        if repr(valor) != campos[modelo]
+    ]
+    for nome, valor in (
+        ("selecao_sha256", selecao_sha256),
+        ("atributos_sha256", atributos_sha256),
+        ("tentativas", str(tentativas)),
+    ):
+        if valor != campos[nome]:
+            diferencas.append(f"{nome}: {valor} contra {campos[nome]}")
+    if diferencas:
+        raise RuntimeError("a seleção refeita difere da registrada na tag: " + "; ".join(diferencas))
 
 
 CAMPOS_FASE_2 = ("tentativas", "selecao_sha256", "atributos_sha256")

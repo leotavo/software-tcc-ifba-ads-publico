@@ -218,9 +218,170 @@ def test_fase_2_completa_para_sem_os_campos_fase2_na_tag(espioes_fase_2, monkeyp
         with pytest.raises(RuntimeError, match="campos fase2"):
             comando.main(["--fase", "2"])
     com(completa)
-    with pytest.raises(SystemExit, match="pacote 9"):
+    with pytest.raises(RuntimeError, match="difere da registrada na tag"):  # pacote 9: para antes do painel inteiro
         comando.main(["--fase", "2"])
-    assert registros == [] and not list(pasta.iterdir())
+    assert registros == [] and not list(pasta.glob("*/previsoes-teste.csv"))
+
+
+def _teste_dos_quatro():
+    """Previsões dos quatro em J00 e J01; árvore e RF com as dez sementes deslocadas pelo índice da janela (A1)."""
+    from test_tabelas_fase_2 import _bloco, _deslocado
+
+    partes = [_deslocado(modelo, ativos=("LREN3", "BOVA11")) for modelo in ("arvore", "random_forest")]
+    for modelo in ("logistica", "hist_gradient_boosting"):
+        partes += [_bloco(modelo, j, a, None, 6, 7) for j in ("J00", "J01") for a in ("LREN3", "BOVA11")]
+    teste = pd.concat(partes, ignore_index=True)
+    return teste.assign(fim_rotulo="2015-01-30", eventos_sha256="e" * 64, proventos_sha256="p" * 64)
+
+
+def _linha_de_base():
+    from test_tabelas_fase_2 import _bloco
+
+    limiar = _bloco("linha_base", "J00", "LREN3", None, 5, 7).assign(parametro="limiar", valor=0.5)
+    global_ = _bloco("linha_base", "J00", "LREN3", None, 8, 4).assign(parametro="taxa_global", valor=0.44)
+    return pd.concat([limiar, global_], ignore_index=True)
+
+
+@pytest.fixture
+def fase_2_registrada(espioes_fase_2, monkeypatch, tmp_path):
+    """Fase 2 completa com espiões nas etapas caras e o registro de verdade, num `execucoes.tsv` temporário."""
+    from avaliacao.execucao import registrar
+
+    chamadas, registros, pasta = espioes_fase_2
+    tag = {"objeto": "o" * 40, "commit": "c" * 40, "C": "0.1", "selecao_sha256": "s" * 64, "mensagem": "m"}
+
+    def conferir_tag(nome):
+        chamadas.append("tag")
+        return tag
+
+    def conferir_escolhas(campos, escolhas, selecao_sha256, atributos_sha256, tentativas):
+        chamadas.append(("conferir", tuple(escolhas.items()), atributos_sha256, tentativas))
+
+    def painel(valores, ativos=None, ate=None):
+        chamadas.append(("painel", ate, tuple(ativos)))
+        return "painel inteiro"
+
+    def teste(painel_recebido, escolhas, valores, referencias):
+        chamadas.append(("teste", painel_recebido))
+        return _teste_dos_quatro(), {f"J{i:02d}": {"treino": 34, "avaliacao": 0} for i in range(2)}
+
+    def base(painel_recebido, valores, referencias):
+        chamadas.append(("base", painel_recebido))
+        return _linha_de_base()
+
+    def listados(painel_recebido, valores):
+        chamadas.append("listados")
+        return pd.DataFrame({"ativo": ["PETR4"], "data_com": ["2016-03-01"], "tipos": ["RENDIMENTO"], "valor": [0.1]})
+
+    def registrar_de_verdade(linha, caminho):
+        registros.append(linha)
+        registrar(linha, caminho)
+
+    monkeypatch.setattr(comando, "REGISTRO", tmp_path / "execucoes.tsv")
+    monkeypatch.setattr(comando, "registrar", registrar_de_verdade)
+    monkeypatch.setattr(comando, "conferir_tag_do_manifesto", conferir_tag)
+    monkeypatch.setattr(comando, "ler_mensagem_da_tag_dos_modelos", lambda mensagem, modelos: {})
+    monkeypatch.setattr(comando, "conferir_escolhas_da_tag", conferir_escolhas)
+    monkeypatch.setattr(comando, "montar_painel", painel)
+    monkeypatch.setattr(comando, "marcar_saltos", lambda p, v: chamadas.append("saltos") or pd.DataFrame({"x": []}))
+    monkeypatch.setattr(comando, "proventos_listados", listados)
+    monkeypatch.setattr(comando, "referencias_do_ajuste", lambda v: {"eventos_sha256": "e", "proventos_sha256": "p"})
+    monkeypatch.setattr(comando, "previsoes_de_teste_dos_modelos", teste)
+    monkeypatch.setattr(comando, "previsoes_da_linha_de_base", base)
+    comando.main(["--fase", "2"])
+    (saida,) = pasta.glob("fase2-2*")
+    return chamadas, registros, saida
+
+
+@pytest.mark.rf("RF13", "RF16", "RF17", "RF18", "RF23", "RF27", "RF29", "RF30", "RF39", "RF40", "RNF7")
+def test_pacote_9_fase_2_completa_registra_a_etapa_a_antes_da_etapa_b(fase_2_registrada):
+    chamadas, registros, saida = fase_2_registrada
+    escolhas = (("logistica", 0.1), ("arvore", 3), ("random_forest", 10), ("hist_gradient_boosting", 50))
+    codigos = tuple(comando.manifesto.carregar()["ativos"]["codigos"])
+    assert chamadas == [
+        "tag",
+        "ensaio dos modelos",
+        ("conferir", escolhas, "a" * 64, 12),
+        ("painel", None, codigos),
+        "saltos",
+        "listados",
+        ("teste", "painel inteiro"),
+        ("base", "painel inteiro"),
+    ]
+    assert {p.name for p in saida.iterdir()} == {
+        "previsoes-validacao.csv",
+        "contagem-por-ativo.csv",
+        "selecao.csv",
+        "ab-validacao-por-semente.csv",
+        "saltos-marcados.csv",
+        "proventos-listados.csv",
+        "previsoes-teste.csv",
+        "previsoes-linha-de-base.csv",
+        "etapa-a.json",
+        "SHA256SUMS",
+        "medida",
+    }
+    assert {p.name for p in (saida / "medida").iterdir()} == {
+        "tabela-medida.csv",
+        "tabela-por-ativo.csv",
+        "nota-precisao-recall.csv",
+        "ab-por-janela.csv",
+        "verificacoes.csv",
+        "relatorio-execucao.md",
+        "SHA256SUMS",
+    }
+    # Duas linhas: a etapa A antes da etapa B, com o comando executável e a etapa como comentário.
+    assert [r["comando"] for r in registros] == [
+        "python -m avaliacao --fase 2  # etapa A",
+        "python -m avaliacao --fase 2  # etapa B",
+    ]
+    assert registros[0]["cortes"] == "V2013,V2014,J00,J01"
+    # Depois da etapa A, nada muda no nível de cima: o SHA256SUMS ainda é o registrado (X**, emenda de J4).
+    assert hashlib.sha256((saida / "SHA256SUMS").read_bytes()).hexdigest() == registros[0]["saida_sha256"]
+    tabela = pd.read_csv(saida / "medida" / "tabela-medida.csv", keep_default_na=False)
+    assert tabela["modelo"].tolist() == [m for m, _ in escolhas]
+    assert tabela["configuracao"].tolist() == ["C=0.1", "max_depth=3", "min_samples_leaf=10", "max_iter=50"]
+    assert tabela.loc[0, "d_dp_sementes"] == "" and float(tabela.loc[1, "d_amplitude_sementes"]) == pytest.approx(0.2)
+    relatorio = (saida / "medida" / "relatorio-execucao.md").read_text("utf-8")
+    assert "Tentativas avaliadas: 12" in relatorio and "PETR4" in relatorio and "(etapa A" in relatorio
+
+
+@pytest.mark.rf("RF29", "RNF1")
+def test_pacote_9_medida_refaz_a_etapa_b_a_partir_da_etapa_a_registrada(fase_2_registrada):
+    _, registros, saida = fase_2_registrada
+    comando.main(["--fase", "2", "--medida", str(saida)])  # a pasta já tem medida/ (X**, emenda de J1)
+    (refeita,) = saida.parent.glob("fase2-medida-*")
+    for nome in ("tabela-medida.csv", "tabela-por-ativo.csv", "verificacoes.csv", "ab-por-janela.csv"):
+        assert (refeita / nome).read_bytes() == (saida / "medida" / nome).read_bytes()
+    assert registros[-1]["comando"] == f"python -m avaliacao --fase 2 --medida {saida.as_posix()}"
+    assert hashlib.sha256((saida / "SHA256SUMS").read_bytes()).hexdigest() == registros[0]["saida_sha256"]
+
+
+@pytest.mark.rf("RF29", "RNF1")
+def test_pacote_9_medida_para_com_origem_adulterada_ou_sem_registro(fase_2_registrada, monkeypatch, tmp_path):
+    _, _, saida = fase_2_registrada
+    original = (saida / "previsoes-teste.csv").read_bytes()
+    (saida / "previsoes-teste.csv").write_bytes(original.replace(b",1,", b",0,", 1))  # CSV adulterado
+    with pytest.raises(RuntimeError, match="previsoes-teste.csv difere"):
+        comando.main(["--fase", "2", "--medida", str(saida)])
+    somas = (saida / "SHA256SUMS").read_bytes()
+    (saida / "SHA256SUMS").write_text(comando.sha256_dos_arquivos(saida), "utf-8", newline="\n")  # regravado
+    with pytest.raises(RuntimeError, match="SHA256SUMS diferente do registrado"):
+        comando.main(["--fase", "2", "--medida", str(saida)])
+    (saida / "previsoes-teste.csv").write_bytes(original)
+    (saida / "SHA256SUMS").write_bytes(somas)
+    monkeypatch.setattr(comando, "REGISTRO", tmp_path / "outro.tsv")  # pasta sem linha no registro
+    with pytest.raises(RuntimeError, match="nenhuma etapa A"):
+        comando.main(["--fase", "2", "--medida", str(saida)])
+    assert not list(saida.parent.glob("fase2-medida-*"))
+
+
+@pytest.mark.rf("RF29")
+def test_pacote_9_medida_so_com_fase_2():
+    with pytest.raises(SystemExit):
+        comando.main(["--fase", "1", "--medida", "x"])
+    with pytest.raises(SystemExit):
+        comando.main(["--fase", "2", "--ate-selecao", "--medida", "x"])
 
 
 @pytest.mark.rf("RF13", "RNF7")
