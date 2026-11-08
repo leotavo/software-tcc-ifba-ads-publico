@@ -145,7 +145,7 @@ atributos de dias anteriores. O oráculo é uma cópia fixada por SHA-256 do scr
 `tests/ouro/original/`, com a origem em `ORIGEM.md`; o produto não a importa. `python tests/ouro/gerar_ouro.py` grava
 `tests/ouro/diferenca-filtro.txt`, que compara o filtro do produto com o desse script, e grava a conciliação de eventos
 dos sete ativos: `mudancas.csv` (toda mudança de DISMES, com a situação), `descartes.csv`, `mudancas-sem-salto.csv` (com
-a limitação no cabeçalho), `listados.csv` (datas de `RENDIMENTO` da PETR4; a tabela do relatório vem no pacote 9) e
+a limitação no cabeçalho), `listados.csv` (datas de `RENDIMENTO` da PETR4; no relatório da Fase 2 desde o pacote 9, conferidas por `test_proventos_listados.py`) e
 `conciliacao-pendencias.txt`. A terceira parte grava `conta_saltos.saida.txt` (saída da cópia fixada do script de
 22/10, oráculo do R-6), `saltos-marcados.csv` (alarme nas sete séries ajustadas) e `taxa-sobe-por-regime.csv` (R-5).
 
@@ -183,12 +183,61 @@ git tag -a manifesto-v3 -F saidas/fase2-<início>-<commit>/mensagem-tag.txt
 git push origin manifesto-v3
 ```
 
-Sem `--ate-selecao`, a Fase 2 confere essa *tag* antes de qualquer cálculo e para se faltar algum campo `fase2.*`; as 22
-janelas dos quatro modelos são do pacote 9. A Fase 1 completa confere a mesma *tag*.
+A Fase 1 completa confere a mesma *tag*.
 
 A previsão da RF roda com um processo: em paralelo, a soma das árvores muda de ordem entre execuções e o escore muda na
 última casa. O treino da RF usa todos os processadores, sem efeito no resultado. O GB para se o treino passar de 200.000
 linhas, porque a partir daí a biblioteca sorteia.
+
+## Comando da Fase 2 (pacote 9): 22 janelas dos quatro modelos e tabelas sem intervalo
+
+```bash
+python -m avaliacao --fase 2
+```
+
+**Etapa A, registrada antes da etapa B.** (i) Confere a *tag* `manifesto-v3` antes de qualquer cálculo e lê os campos
+`fase2.*`; (ii) refaz a seleção dos quatro no painel cortado antes de 2015 e para se o valor de algum modelo, o SHA-256
+do `selecao.csv`, o da matriz de atributos ou o número de tentativas diferir da *tag*; (iii) só então monta o painel
+inteiro dos sete ativos, marca os saltos de cada ativo na própria série (RF05), lista os proventos tratados como
+dividendo sem conferência (`[eventos] tipos_listados`) e treina os quatro modelos nas 22 janelas, cada um com o valor
+escolhido, árvore e RF com as dez sementes mais o índice da janela; (iv) a linha de base do RF39. Grava `etapa-a.json`
+(tentativas, escolhas, aquecimento, referências do ajuste, *tag*, *commit*), o `SHA256SUMS` da pasta e uma linha em
+`execucoes.tsv` com o comando `python -m avaliacao --fase 2  # etapa A`. Depois disso, nada mais muda no nível de cima
+da pasta.
+
+**Etapa B, no mesmo processo, em `medida/`.** Lê as previsões do disco depois de conferir a pasta contra a linha da
+etapa A (o SHA-256 do `SHA256SUMS` tem de ser o `saida_sha256` registrado, cada arquivo listado tem de bater, e cada
+arquivo que ela lê tem de estar na lista). Grava `tabela-medida.csv` (RF16 sem intervalo, com amplitude e desvio-padrão
+amostral de *d* entre sementes em árvore e RF), `tabela-por-ativo.csv` (RF17), `nota-precisao-recall.csv` (RF18),
+`ab-por-janela.csv` (RF27), `verificacoes.csv` (RF23, RF24, RF39, RF40), `relatorio-execucao.md` e o próprio
+`SHA256SUMS`, com a linha `python -m avaliacao --fase 2  # etapa B`.
+
+**Só a etapa B, a partir de uma etapa A registrada** (painel 92; serve também à demonstração na defesa):
+
+```bash
+python -m avaliacao --fase 2 --medida saidas/fase2-<início>-<commit>
+```
+
+Exige *commit* limpo e a *tag*; para se a pasta não tiver linha de etapa A em `execucoes.tsv`, se o `SHA256SUMS` diferir
+do registrado ou se algum arquivo listado diferir; grava em `saidas/fase2-medida-<início>-<commit>/`, nunca na pasta de
+origem. Testes: `test_pacote_9_fase_2_completa_registra_a_etapa_a_antes_da_etapa_b`,
+`test_pacote_9_medida_refaz_a_etapa_b_a_partir_da_etapa_a_registrada` (tabelas iguais byte a byte) e
+`test_pacote_9_medida_para_com_origem_adulterada_ou_sem_registro` (RF29, RNF1, história 6).
+
+**Regras da etapa B.** Em árvore e RF, cada número é calculado execução a execução e depois promediado (`[sementes]
+agregacao`). A execução é identificada pela coluna `semente_manifesto` das previsões (a semente do manifesto, sem o
+índice da janela): a semente do treino muda de janela para janela. A execução para se alguma janela não tiver as dez
+sementes do manifesto ou se alguma execução tiver linhas diferentes. O desvio-padrão de *d* entre sementes é o amostral
+(`ddof=1`, Apêndice A). Tabela por ativo e AB por janela não param quando um recorte fica sem uma das classes: o valor
+sai NaN, com o motivo. A precisão sem nenhum "sobe" previsto sai NaN. A AUC é a estatística de Mann-Whitney com postos
+médios nos empates, feita com NumPy e pandas (a etapa B não importa o scikit-learn).
+
+**Linha de base (RF39).** Cada ativo-dia recebe a taxa de "sobe" do ativo no treino da janela (mesma partição, purga e
+linhas elegíveis dos modelos). Dois cortes, ambos estritos, na coluna `parametro`: `limiar` (50%, o do manifesto) e
+`taxa_global` (a taxa de todos os ativos no treino da janela, onde cortaria um classificador que só conhece o ativo,
+treinado com pesos `balanced`). Dentro de um ativo e de um tipo de dia a previsão é constante; a AB conjunta só passa de
+50% pela diferença de taxa-base entre os ativos. A AUC da linha de base por tipo de dia não depende do corte e se compara
+com a AUC dos modelos (RF40).
 
 **Medição de tempo e persistência** (fora do produto): `python tests/ouro/medicao_tempo.py --registrar` grava
 `tests/ouro/medicao-tempo.txt` e `tests/ouro/persistencia-acertos.txt`, e uma linha em `execucoes.tsv`.
@@ -199,7 +248,7 @@ linhas, porque a partir daí a biblioteca sorteia.
 |---|---|---|
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
 | R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014; medida, escolha de C, tabela de uma linha, relatório e comando único (falta a execução sobre as 22 janelas, depois da *tag* do manifesto) |
-| R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | em curso: eventos dos sete ativos (pacote 6), painel conjunto e validações (pacote 7), quatro modelos, sementes, seleção das 12 tentativas e medição de tempo (pacote 8); faltam as 22 janelas dos quatro modelos e as tabelas (pacote 9) |
+| R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | em curso: eventos dos sete ativos (pacote 6), painel conjunto e validações (pacote 7), quatro modelos, sementes, seleção das 12 tentativas e medição de tempo (pacote 8); 22 janelas dos quatro modelos, linha de base, tabela da medida sem intervalo, tabela por ativo, nota, AB por janela e verificações (pacote 9) |
 | R3 | Tabela 1 com intervalo e desfecho | — |
 
 ## Glossário

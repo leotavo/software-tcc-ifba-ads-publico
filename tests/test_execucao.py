@@ -181,13 +181,27 @@ def test_a3_contagem_por_ativo_no_fit_e_na_avaliacao():
 
 
 @pytest.mark.rf("RF05")
-def test_a5_marcar_saltos_recusa_painel_conjunto():
+def test_a5_marcar_saltos_recusa_painel_conjunto_sem_a_referencia():
     from avaliacao.execucao import marcar_saltos
 
-    for ativos in (["LREN3", "ABEV3"], ["LREN3", "BOVA11"], ["ABEV3"]):
+    for ativos in (["LREN3", "ABEV3"], ["ABEV3"]):
         painel = pd.DataFrame({"ativo": ativos, "data": pd.Timestamp("2014-01-02")})
-        with pytest.raises(ValueError, match="só aceita o painel da LREN3"):
+        with pytest.raises(ValueError, match="aceita o painel da LREN3 ou um painel com BOVA11"):
             marcar_saltos(painel, VALORES)
+
+
+@pytest.mark.rf("RF05")
+def test_pacote_9_marcar_saltos_no_painel_conjunto_marca_cada_ativo_na_propria_serie():
+    """Empilhadas, a passagem da LREN3 (preço 10) ao BOVA11 (preço 100) seria um salto de +900%; ninguém o marca."""
+    from avaliacao.execucao import marcar_saltos
+
+    datas = pd.bdate_range("2014-01-02", periods=6)
+    lren = pd.DataFrame({"ativo": "LREN3", "data": datas, "abertura": 10.0, "fechamento": 10.0})
+    bova = pd.DataFrame({"ativo": "BOVA11", "data": datas, "abertura": 100.0, "fechamento": 100.0})
+    bova.loc[4, "abertura"] = 140.0  # +40% sem evento: o único marcado
+    marcados = marcar_saltos(pd.concat([lren, bova], ignore_index=True), VALORES)
+    assert marcados[["ativo", "data"]].values.tolist() == [["BOVA11", datas[4]]]
+    assert marcados["salto"].iloc[0] == pytest.approx(0.4)
 
 
 def _repo_com_remoto(tmp_path):

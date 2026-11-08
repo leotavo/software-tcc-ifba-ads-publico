@@ -175,7 +175,10 @@ def test_uma_previsao_por_semente_nas_mesmas_linhas():
     contagem = []
     previsoes, _ = prever_corte_modelo(painel, CORTE_2013, "V2013", "arvore", 8, VALORES, {"x": "y"}, contagem)
     assert previsoes["semente"].tolist() == [s for s in range(10) for _ in range(len(previsoes) // 10)]
-    por_semente = [parte.drop(columns=["semente", "escore", "previsao"]) for _, parte in previsoes.groupby("semente")]
+    por_semente = [
+        parte.drop(columns=["semente", "semente_manifesto", "escore", "previsao"])
+        for _, parte in previsoes.groupby("semente")
+    ]
     for parte in por_semente[1:]:
         pd.testing.assert_frame_equal(parte.reset_index(drop=True), por_semente[0].reset_index(drop=True))
     assert previsoes.groupby("semente")["previsao"].apply(tuple).nunique() > 1  # as sementes mudam a árvore
@@ -191,7 +194,19 @@ def test_esquema_das_previsoes_dos_quatro_e_o_da_fase_1():
     assert gb["semente"].isna().all() and str(gb["semente"].dtype) == "Int64"
     estados = colunas_estado(VALORES)
     assert list(gb.columns) == [
-        *["data", "fim_rotulo", "x", "ativo", "janela", "modelo", "parametro", "valor", "semente", "rotulo"],
+        *[
+            "data",
+            "fim_rotulo",
+            "x",
+            "ativo",
+            "janela",
+            "modelo",
+            "parametro",
+            "valor",
+            "semente",
+            "semente_manifesto",
+            "rotulo",
+        ],
         *estados,
         *["escore", "previsao"],
     ]

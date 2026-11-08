@@ -1,4 +1,4 @@
-"""Saídas da execução (RF16, RF29, RF30): tabela da medida, relatório e lista de SHA-256 dos arquivos gravados.
+"""Saídas da execução (RF16, RF29, RF30): tabela da medida, relatórios e lista de SHA-256 dos arquivos gravados.
 
 Etapa B: recebe números já calculados; não treina e não importa `modelos`.
 """
@@ -9,7 +9,8 @@ from pathlib import Path
 import pandas as pd
 
 # Colunas da tabela da medida (RF16, `3-1-desenho.tex`). Intervalos, descarte e desfecho são da Fase 3 (pacotes 10
-# e 11) e saem vazios até lá; amplitude e DP de d entre sementes só existem para árvore e Random Forest (Fase 2).
+# e 11) e saem vazios até lá; amplitude e DP de d entre sementes só existem para árvore e Random Forest (RF14) e saem
+# vazios nos outros modelos.
 COLUNAS_TABELA = [
     "modelo",
     "ativos",
@@ -19,6 +20,8 @@ COLUNAS_TABELA = [
     "distancia_50_alta",
     "distancia_50_baixa",
     "d",
+    "d_amplitude_sementes",
+    "d_dp_sementes",
     "intervalo_ab_alta",
     "intervalo_ab_baixa",
     "intervalo_d",
@@ -30,11 +33,12 @@ COLUNAS_TABELA = [
     "taxa_base_baixa",
 ]
 PENDENTES = ["intervalo_ab_alta", "intervalo_ab_baixa", "intervalo_d", "descarte", "desfecho"]
+SO_COM_SEMENTES = ["d_amplitude_sementes", "d_dp_sementes"]
 
 
 def tabela_medida(linhas: list[dict]) -> pd.DataFrame:
     """Uma linha por modelo; para se faltar alguma coluna calculada ou sobrar alguma desconhecida."""
-    tabela = pd.DataFrame([{**dict.fromkeys(PENDENTES, ""), **linha} for linha in linhas])
+    tabela = pd.DataFrame([{**dict.fromkeys(PENDENTES + SO_COM_SEMENTES, ""), **linha} for linha in linhas])
     if sorted(tabela.columns) != sorted(COLUNAS_TABELA):
         raise ValueError(f"colunas da tabela {sorted(tabela.columns)}; esperado {sorted(COLUNAS_TABELA)}")
     return tabela[COLUNAS_TABELA]
@@ -89,6 +93,78 @@ def relatorio(campos: dict) -> str:
         "## Alarme de saltos (RF05)",
         "",
         f"Dias marcados em `saltos-marcados.csv`: {campos['saltos_marcados']} (ativo e BOVA11; conferir à mão).",
+        "",
+        "## Linhas de aquecimento fora (RF12)",
+        "",
+        "Por corte, treino/avaliação: "
+        + "; ".join(f"{j}={n['treino']}/{n['avaliacao']}" for j, n in campos["aquecimento"].items()),
+        "",
+        "## O que ficou de fora nesta fase",
+        "",
+        *(f"- {item}" for item in campos["fora"]),
+        "",
+        "## Vieses não testados",
+        "",
+        *(f"- {item}" for item in campos["vieses"]),
+        "",
+    ]
+    return "\n".join(linhas)
+
+
+def relatorio_fase_2(campos: dict) -> str:
+    """Relatório da execução completa da Fase 2 (RF29, RF30).
+
+    Identificação, seleção conferida contra a *tag*, tabela da medida sem intervalo, verificações descritivas, alarme,
+    aquecimento, o que ficou de fora e vieses não testados.
+    """
+    linhas = [
+        "# Relatório da execução — fase 2",
+        "",
+        "## Identificação",
+        "",
+        f"- *Commit*: `{campos['commit']}`",
+        f"- *Tag* do manifesto: `{campos['tag']}` (objeto `{campos['tag_objeto']}`)",
+        f"- Comando: `{campos['comando']}`",
+        f"- Início: {campos['inicio']}; fim: {campos['fim']}; duração: {campos['duracao']}",
+        f"- Máquina: {campos['maquina']}",
+        f"- Versões: {campos['versoes']}",
+        f"- SHA-256 de `eventos.csv`: `{campos['eventos_sha256']}`",
+        f"- SHA-256 de `proventos_b3.csv`: `{campos['proventos_sha256']}`",
+        "",
+        "## Escolha das configurações (RF13, RF24, RF30)",
+        "",
+        f"Tentativas avaliadas: {campos['tentativas']}, contadas nas previsões das validações de 2013 e 2014.",
+        "A seleção refeita nesta execução é igual à registrada na *tag* (valor de cada modelo, `selecao.csv`,",
+        "matriz de atributos e tentativas). `escolhida_tipos` diz o que a média das AB de cada tipo de dia",
+        "escolheria (RF24).",
+        "",
+        campos["selecao_md"],
+        "",
+        "## Medida no teste, sem intervalo (RF14 a RF16)",
+        "",
+        f"Ativos: {campos['ativos']}. Janelas: {campos['janelas']}. Linhas de previsão por modelo (árvore e RF com uma",
+        "linha por semente): " + "; ".join(f"{m} {n}" for m, n in campos["linhas_teste"].items()) + ".",
+        "AB e d de árvore e RF são a média dos valores das dez sementes; amplitude e desvio-padrão amostral",
+        "(`ddof=1`) de d descrevem essas dez execuções e não são erro-padrão.",
+        "",
+        campos["tabela_md"],
+        "",
+        "## Verificações descritivas, fora dos 12 intervalos (RF23, RF24, RF39, RF40)",
+        "",
+        campos["verificacoes_md"],
+        "",
+        "Tabela por ativo (RF17), nota de precisão e *recall* (RF18) e AB por janela (RF27) estão nos CSV da pasta.",
+        "",
+        "## Alarme de saltos (RF05)",
+        "",
+        f"Dias marcados em `saltos-marcados.csv`: {campos['saltos_marcados']} (os sete ativos, cada um na",
+        "própria série; conferir à mão).",
+        "",
+        "## Proventos listados (`[eventos] tipos_listados`)",
+        "",
+        f"Datas tratadas como dividendo sem conferência no RI: {campos['listados']} (`proventos-listados.csv`).",
+        "",
+        campos["listados_md"],
         "",
         "## Linhas de aquecimento fora (RF12)",
         "",
