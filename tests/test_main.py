@@ -4,12 +4,14 @@ As etapas caras (dados, treino) são trocadas por espiões que anotam a ordem da
 de verdade sobre previsões sintéticas em que três regras diferentes dariam três C diferentes.
 """
 
+import hashlib
+
 import pandas as pd
 import pytest
 from test_medida import _discriminante
 
 import avaliacao.__main__ as comando
-from avaliacao.execucao import ler_mensagem_da_tag
+from avaliacao.execucao import ler_mensagem_da_tag, ler_mensagem_da_tag_dos_modelos
 
 C_CERTO = 0.1  # média simples da AB global; o máximo dos anos daria 1,0 e a média dos tipos de dia, 0,01
 
@@ -130,6 +132,11 @@ def espioes_fase_2(tmp_path, monkeypatch):
         contagem = pd.DataFrame({"janela": ["V2013"], "modelo": ["arvore"], "valor": [3], "ativo": ["ABEV3"]})
         return validacao, aquecimento, contagem, "painel cortado"
 
+    def ensaio_fase_1(valores):
+        chamadas.append("ensaio da fase 1")
+        validacao = _discriminante().assign(eventos_sha256="e" * 64, proventos_sha256="p" * 64)
+        return validacao, {"V2013": {"treino": 34, "avaliacao": 0}}, pd.DataFrame()
+
     def estabilidade(painel, valores, modelo):
         chamadas.append(("estabilidade", painel, modelo))
         return pd.DataFrame({"modelo": [modelo] * 2, "perturbacao": [0, 1], "escolhida": [50, 100]})
@@ -140,6 +147,7 @@ def espioes_fase_2(tmp_path, monkeypatch):
 
     monkeypatch.setattr(comando, "commit_limpo", lambda: "abc1234")
     monkeypatch.setattr(comando, "ensaio_validacao_dos_modelos", ensaio)
+    monkeypatch.setattr(comando, "ensaio_validacao", ensaio_fase_1)
     monkeypatch.setattr(comando, "estabilidade_da_escolha", estabilidade)
     monkeypatch.setattr(comando, "sha256_dos_atributos", lambda painel, valores: "a" * 64)
     monkeypatch.setattr(comando, "montar_painel", proibido)
@@ -153,10 +161,16 @@ def espioes_fase_2(tmp_path, monkeypatch):
 def test_fase_2_ate_selecao_escolhe_os_quatro_sem_ler_o_teste(espioes_fase_2):
     chamadas, registros, pasta = espioes_fase_2
     comando.main(["--fase", "2", "--ate-selecao"])
-    assert chamadas == ["ensaio dos modelos", ("estabilidade", "painel cortado", "hist_gradient_boosting")]
+    assert chamadas == [
+        "ensaio da fase 1",
+        "ensaio dos modelos",
+        ("estabilidade", "painel cortado", "hist_gradient_boosting"),
+    ]
     (saida,) = pasta.glob("fase2-*")
-    nomes = {p.name for p in saida.iterdir()}
+    nomes = {p.relative_to(saida).as_posix() for p in saida.rglob("*") if p.is_file()}
     assert nomes == {
+        "fase1/previsoes-validacao.csv",
+        "fase1/selecao.csv",
         "previsoes-validacao.csv",
         "contagem-por-ativo.csv",
         "selecao.csv",
@@ -168,18 +182,45 @@ def test_fase_2_ate_selecao_escolhe_os_quatro_sem_ler_o_teste(espioes_fase_2):
     selecao = pd.read_csv(saida / "selecao.csv")
     assert len(selecao) == 12 and selecao["escolhida"].sum() == 4
     mensagem = (saida / "mensagem-tag.txt").read_text("utf-8")
-    assert "arvore = 3\n" in mensagem and "logistica = 0.1\n" in mensagem and "selecao_sha256 = " in mensagem
-    assert "tentativas = 12\n" in mensagem and f"atributos_sha256 = {'a' * 64}\n" in mensagem  # A5 e A1
+    fase_1 = ler_mensagem_da_tag(mensagem)  # ADR-0015: a Fase 1 lê a mesma tag, sem prefixo
+    assert float(fase_1["C"]) == C_CERTO
+    assert fase_1["selecao_sha256"] == hashlib.sha256((saida / "fase1" / "selecao.csv").read_bytes()).hexdigest()
+    campos = ler_mensagem_da_tag_dos_modelos(mensagem, list(comando.manifesto.carregar()["grade"]))
+    assert campos["arvore"] == "3" and campos["logistica"] == "0.1" and campos["tentativas"] == "12"  # A5
+    assert campos["atributos_sha256"] == "a" * 64  # A1
+    assert campos["selecao_sha256"] == hashlib.sha256((saida / "selecao.csv").read_bytes()).hexdigest()
+    assert "fase1/selecao.csv" in (saida / "SHA256SUMS").read_text("utf-8")
     assert len(registros) == 1 and registros[0]["comando"] == "python -m avaliacao --fase 2 --ate-selecao"
     assert registros[0]["aquecimento_fora"] == "V2013=204/32;V2014=231/2"
 
 
 @pytest.mark.rf("RNF7")
-def test_fase_2_completa_ainda_nao_existe(espioes_fase_2):
+def test_fase_2_completa_confere_a_tag_antes_de_qualquer_calculo(espioes_fase_2):
     chamadas, registros, pasta = espioes_fase_2
-    with pytest.raises(SystemExit, match="ate-selecao"):
+    with pytest.raises(AssertionError, match="não monta o painel"):  # o espião da tag é o primeiro a ser chamado
         comando.main(["--fase", "2"])
-    assert chamadas == [] and registros == [] and not list(pasta.iterdir())
+    assert chamadas == ["proibido"] and registros == [] and not list(pasta.iterdir())
+
+
+@pytest.mark.rf("RNF7")
+def test_fase_2_completa_para_sem_os_campos_fase2_na_tag(espioes_fase_2, monkeypatch):
+    _, registros, pasta = espioes_fase_2
+    tag = {"objeto": "o" * 40, "commit": "c" * 40, "C": "0.1", "selecao_sha256": "s" * 64}
+
+    def com(mensagem):
+        monkeypatch.setattr(comando, "conferir_tag_do_manifesto", lambda nome: {**tag, "mensagem": mensagem})
+
+    modelos = list(comando.manifesto.carregar()["grade"])
+    incompleta = "".join(f"fase2.{m} = 1\n" for m in modelos) + "fase2.tentativas = 12\nfase2.selecao_sha256 = x\n"
+    completa = incompleta + "fase2.atributos_sha256 = y\n"
+    for mensagem in ("C = 0.1\n", incompleta, completa + "fase2.arvore = 5\n"):  # sem fase2, faltando, repetido
+        com(mensagem)
+        with pytest.raises(RuntimeError, match="campos fase2"):
+            comando.main(["--fase", "2"])
+    com(completa)
+    with pytest.raises(SystemExit, match="pacote 9"):
+        comando.main(["--fase", "2"])
+    assert registros == [] and not list(pasta.iterdir())
 
 
 @pytest.mark.rf("RF13", "RNF7")

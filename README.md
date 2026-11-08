@@ -114,7 +114,7 @@ retirado no pacote 5; a linha dele fica em `execucoes.tsv`.
 
 **Pacote 6a e a *tag* do manifesto.** Os campos do 6a entraram no manifesto no mesmo *commit* do código que os usa, e
 não num *commit* anterior; a ordem fica declarada aqui e no ADR-0014 do repositório do texto. O nome da *tag* exigida mora
-só em `[estudo] tag` (hoje `manifesto-v2`), que vem antes de qualquer execução. A Fase 1 não muda de número com o 6a
+só em `[estudo] tag` (hoje `manifesto-v3`, ADR-0015), que vem antes de qualquer execução. A Fase 1 não muda de número com o 6a
 (a LREN3 não tem linha repetida nem tipo listado), mas a reprodução muda de bytes: o SHA-256 de `eventos.csv` registrado
 em `execucoes.tsv` passou de `81cc8f…` para `20950a…`, e o arquivo do portal passa a ser exigido em toda execução.
 
@@ -164,10 +164,27 @@ python -m avaliacao --fase 2 --ate-selecao
 Treina os quatro modelos (logística, árvore, *Random Forest* e *gradient boosting*) nas validações de 2013 e 2014, no
 painel conjunto dos sete ativos, cortado antes de 2015. São 12 tentativas, contadas e conferidas contra a soma das grades
 (RF30). Árvore e RF treinam com as dez sementes do manifesto; o valor de cada tentativa é a média das AB por semente
-(RF14). Grava, em `saidas/fase2-<início>-<commit>/`, `previsoes-validacao.csv` (uma previsão por semente),
-`contagem-por-ativo.csv`, `selecao.csv`, `ab-validacao-por-semente.csv`, `mensagem-tag.txt` (o valor escolhido de cada
-modelo e o SHA-256 do `selecao.csv`) e `SHA256SUMS`, e uma linha em `execucoes.tsv`. A execução completa da Fase 2 (22
-janelas dos quatro modelos) ainda não existe: espera a *tag* da seleção, cujo nome não está no manifesto.
+(RF14). Refaz também a seleção da Fase 1 (LREN3 × logística). Grava, em `saidas/fase2-<início>-<commit>/`,
+`previsoes-validacao.csv` (uma previsão por semente), `contagem-por-ativo.csv`, `selecao.csv`,
+`ab-validacao-por-semente.csv`, `estabilidade-gb.csv` (escolha do GB sob cinco perturbações de 1e-14), `fase1/` (seleção
+da Fase 1), `mensagem-tag.txt` e `SHA256SUMS`, e uma linha em `execucoes.tsv`.
+
+**Tag `manifesto-v3` (ADR-0015 do repositório do texto).** Uma *tag* só prova as duas seleções. A mensagem traz, sem prefixo,
+os campos da Fase 1 (`C`, `selecao_sha256`) e, com o prefixo `fase2.`, o valor escolhido de cada modelo, as tentativas que
+rodaram (RF30; o número sai publicado na mensagem e no relatório da Fase 2, sem coluna em `execucoes.tsv`), o SHA-256 do
+`selecao.csv` e o da matriz de atributos do painel canônico (cortado antes de 2015). Ordem: *commit* do manifesto com
+`[estudo] tag = "manifesto-v3"`; `--fase 2 --ate-selecao`; *commit* da linha nova de `execucoes.tsv`; depois
+
+```bash
+git tag -a manifesto-v3 -F saidas/fase2-<início>-<commit>/mensagem-tag.txt
+```
+
+```bash
+git push origin manifesto-v3
+```
+
+Sem `--ate-selecao`, a Fase 2 confere essa *tag* antes de qualquer cálculo e para se faltar algum campo `fase2.*`; as 22
+janelas dos quatro modelos são do pacote 9. A Fase 1 completa confere a mesma *tag*.
 
 A previsão da RF roda com um processo: em paralelo, a soma das árvores muda de ordem entre execuções e o escore muda na
 última casa. O treino da RF usa todos os processadores, sem efeito no resultado. O GB para se o treino passar de 200.000

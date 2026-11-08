@@ -149,8 +149,8 @@ def test_contagens_por_semente_reproduzem_a_medida():
             "valor": 10,
             "semente": pd.array(np.repeat([0, 1, 2], n // 3), dtype="Int64"),
             "data": np.tile(pd.bdate_range("2015-01-01", periods=n // 6).strftime("%Y-%m-%d").repeat(2), 3),
-            "estado_200": gerador.choice(["alta", "baixa"], n),
-            "rotulo": gerador.integers(0, 2, n),
+            "estado_200": np.tile(gerador.choice(["alta", "baixa"], n // 3), 3),  # mesmas linhas em toda semente (P3)
+            "rotulo": np.tile(gerador.integers(0, 2, n // 3), 3),
             "previsao": gerador.integers(0, 2, n),
         }
     )
@@ -173,3 +173,24 @@ def test_valor_inteiro_da_grade_continua_inteiro_na_selecao():
     assert arvore == [3, 5, 8] and all(type(v) is int for v in arvore)  # max_depth=3.0 a biblioteca recusa
     assert "3,max_depth" not in selecao.to_csv(index=False) and ",3.0," not in selecao.to_csv(index=False)
     assert all(type(v) is int for v in por_semente[por_semente["modelo"] == "arvore"]["valor"])
+
+
+@pytest.mark.rf("RF14")
+def test_p3_semente_com_linhas_diferentes_para():
+    previsoes = _quatro()
+    arvore_s3 = previsoes.index[(previsoes["modelo"] == "arvore") & (previsoes["semente"] == 3)]
+    sem_linha = previsoes.drop(index=arvore_s3[0])
+    with pytest.raises(ValueError, match="semente 3 com linhas diferentes"):
+        selecionar_modelos(sem_linha, VALORES, "estado_200")
+    trocado = previsoes.copy()
+    trocado.loc[arvore_s3[0], "rotulo"] = 1 - trocado.loc[arvore_s3[0], "rotulo"]
+    with pytest.raises(ValueError, match="semente 3 com linhas diferentes"):
+        selecionar_modelos(trocado, VALORES, "estado_200")
+
+
+@pytest.mark.rf("RF14")
+def test_p3_contagens_param_com_sementes_desalinhadas():
+    previsoes = _quatro().query("modelo == 'random_forest'")
+    contagens_por_semente(previsoes, "estado_200")  # alinhadas: passa
+    with pytest.raises(ValueError, match="linhas diferentes"):
+        contagens_por_semente(previsoes.iloc[1:], "estado_200")

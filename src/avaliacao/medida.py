@@ -68,6 +68,26 @@ def _conferir_validacoes(
         for semente, da_semente in parte.groupby("semente", sort=False):
             if set(da_semente["janela"]) != esperadas:
                 raise ValueError(f"tentativa {valor}, semente {semente}, sem as validações {sorted(esperadas)}")
+        conferir_mesmas_linhas(parte, ["janela", "data", "ativo", "rotulo"], f"tentativa {valor}")
+
+
+def conferir_mesmas_linhas(previsoes: pd.DataFrame, colunas: list[str], onde: str) -> None:
+    """Para se alguma semente não tem o mesmo multiconjunto de linhas (`colunas`) que a primeira (pendência P3).
+
+    Todas as sementes saem das mesmas linhas do painel; só a previsão muda. Com as mesmas linhas, a média das AB por
+    semente é igual à razão das somas, porque cada classe tem o mesmo tamanho em todas as sementes. Semente com linha a
+    menos ou rótulo trocado quebraria essa igualdade sem aviso.
+    """
+    colunas = [
+        coluna for coluna in colunas if coluna in previsoes
+    ]  # previsões sintéticas dos testes podem não ter `ativo`
+    referencia = None
+    for semente, parte in previsoes.groupby("semente", sort=True):
+        linhas = parte[colunas].astype(str).value_counts().sort_index()
+        if referencia is None:
+            referencia = linhas
+        elif not linhas.equals(referencia):
+            raise ValueError(f"{onde}: semente {semente} com linhas diferentes das da primeira semente")
 
 
 def ab_das_validacoes_por_semente(
@@ -217,6 +237,9 @@ def contagens_por_semente(previsoes: pd.DataFrame, coluna_estado: str) -> pd.Dat
     média das AB por semente, e não a razão das somas (`[sementes] agregacao`).
     """
     chaves = ["modelo", "valor", "semente", "data", coluna_estado, "rotulo"]
+    for (modelo, valor), parte in previsoes.groupby(["modelo", "valor"], sort=False):
+        if parte["semente"].notna().any():
+            conferir_mesmas_linhas(parte, ["janela", "data", "ativo", "rotulo", coluna_estado], f"{modelo} {valor}")
     acerto = (previsoes["previsao"] == previsoes["rotulo"]).astype(int)
     agrupado = previsoes.assign(acerto=acerto).groupby(chaves, sort=True, dropna=False)["acerto"]
     return agrupado.agg(acertos="sum", total="size").reset_index().rename(columns={coluna_estado: "estado"})

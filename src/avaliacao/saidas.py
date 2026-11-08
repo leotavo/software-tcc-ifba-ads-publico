@@ -41,11 +41,15 @@ def tabela_medida(linhas: list[dict]) -> pd.DataFrame:
 
 
 def sha256_dos_arquivos(pasta: Path) -> str:
-    """Conteúdo de um `SHA256SUMS`: uma linha por arquivo da pasta, em ordem de nome."""
+    """Conteúdo de um `SHA256SUMS`: uma linha por arquivo da pasta e das subpastas (caminho relativo), em ordem.
+
+    Numa pasta sem subpastas, o caminho relativo é o nome e a saída é a de antes; a Fase 2 grava a seleção da Fase 1 em
+    `fase1/` (ADR-0015).
+    """
     return "".join(
-        f"{hashlib.sha256(caminho.read_bytes()).hexdigest()}  {caminho.name}\n"
-        for caminho in sorted(pasta.iterdir())
-        if caminho.is_file() and caminho.name != "SHA256SUMS"
+        f"{hashlib.sha256(caminho.read_bytes()).hexdigest()}  {caminho.relative_to(pasta).as_posix()}\n"
+        for caminho in sorted(pasta.rglob("*"))
+        if caminho.is_file() and caminho != pasta / "SHA256SUMS"
     )
 
 

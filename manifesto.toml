@@ -6,12 +6,14 @@
 # foram lidos pela primeira vez. A segunda fonte de proventos saiu como limitação (decisão do autor de
 # 07/11/2026, ADR-0014 do repositório do texto). Os campos do pacote 6a entraram no mesmo commit do código que
 # os usa, e não num commit anterior (crítica do 6a, A4); a tag manifesto-v2 vem antes de qualquer execução.
+# ADR-0015 (08/11/2026): a tag passa a manifesto-v3, que prova as seleções da Fase 1 e dos quatro modelos (Fase 2);
+# nenhum outro valor mudou.
 
 [estudo]
 objetivo = "descritivo"
 analise = "nao confirmatoria" # não é cega: houve contas preliminares sobre o período de teste
 adr = "ADR-0013"
-tag = "manifesto-v2" # tag anotada exigida antes de rodar 2015 em diante (ADR-0013 §6e, f; ADR-0014); único lugar do nome
+tag = "manifesto-v3" # tag anotada exigida antes de rodar 2015 em diante (ADR-0013 §6e, f; ADR-0014; ADR-0015); único lugar do nome
 
 [ativos]
 codigos = ["ABEV3", "EQTL3", "ITSA4", "TOTS3", "LREN3", "PETR4", "BOVA11"]
