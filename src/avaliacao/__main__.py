@@ -10,8 +10,9 @@ Cada execução grava uma pasta em `saidas/` e uma linha em `execucoes.tsv`.
 
 Fase 2 (pacote 8): validações de 2013 e 2014 dos quatro modelos no painel conjunto dos sete ativos, sem preço de 2015
 em diante; escolha de cada modelo pela regra do RF13, árvore e RF pela média das dez sementes; 12 tentativas contadas
-(RF30). Só `--ate-selecao` existe: as 22 janelas dos quatro modelos esperam a *tag* da seleção, cujo nome ainda não
-está no manifesto (decisão do autor), e as tabelas são do pacote 9.
+(RF30). `--ate-selecao` refaz também a seleção da Fase 1 e grava a mensagem da *tag* `[estudo] tag` com as duas
+(ADR-0015). Sem `--ate-selecao`, confere essa *tag* antes de qualquer cálculo; as 22 janelas dos quatro modelos e as
+tabelas são do pacote 9.
 """
 
 import argparse
@@ -34,6 +35,7 @@ from avaliacao.execucao import (
     ensaio_validacao,
     ensaio_validacao_dos_modelos,
     estabilidade_da_escolha,
+    ler_mensagem_da_tag_dos_modelos,
     marcar_saltos,
     mensagem_da_tag,
     mensagem_da_tag_dos_modelos,
@@ -91,19 +93,17 @@ def _maquina() -> str:
     return f"{platform.node()}; {platform.platform()}; {platform.processor()}"
 
 
-def fase_1(ate_selecao: bool) -> None:
-    comando = "python -m avaliacao --fase 1" + (" --ate-selecao" if ate_selecao else "")
-    commit = commit_limpo()
-    tag = None if ate_selecao else conferir_tag_do_manifesto(TAG_MANIFESTO)  # antes de qualquer cálculo
-    valores = manifesto.carregar()
-    inicio = datetime.now().astimezone()
-    pasta = SAIDAS / f"fase1-{inicio:%Y%m%dT%H%M%S}-{commit}"
-    pasta.mkdir(parents=True)
+def selecao_da_fase_1(valores: dict, pasta) -> tuple:
+    """Validações da LREN3 x logística e escolha de C (RF13), com a verificação do RF24.
+
+    Grava `previsoes-validacao.csv` e `selecao.csv` em `pasta`. Devolve as previsões, o aquecimento, o C, o C pelos
+    tipos, a tabela, o SHA-256 dela e a tabela do RF24. Usada pela Fase 1 e pela seleção da Fase 2, que junta as duas
+    na mensagem da *tag* (ADR-0015).
+    """
     estado = colunas_estado(valores)[0]
     periodos = valores["periodos"]
     teste_inicio = pd.Timestamp(f"{periodos['teste_inicio']}-01-01")
     grade = valores["grade"]["logistica"]["C"]
-
     validacao, aquecimento, _ = ensaio_validacao(valores)  # contagem por ativo: Fase 2 (pacote 9)
     validacao.to_csv(pasta / "previsoes-validacao.csv", index=False, lineterminator="\n")
     medias = ab_das_validacoes(validacao, "C", teste_inicio, periodos["validacao"])
@@ -113,6 +113,20 @@ def fase_1(ate_selecao: bool) -> None:
     selecao = medias.merge(tipos, on="C").assign(modelo=MODELO, escolhida=lambda t: t["C"] == C)
     selecao.to_csv(pasta / "selecao.csv", index=False, lineterminator="\n")
     selecao_sha256 = hashlib.sha256((pasta / "selecao.csv").read_bytes()).hexdigest()
+    return validacao, aquecimento, C, C_tipos, selecao, selecao_sha256, tipos
+
+
+def fase_1(ate_selecao: bool) -> None:
+    comando = "python -m avaliacao --fase 1" + (" --ate-selecao" if ate_selecao else "")
+    commit = commit_limpo()
+    tag = None if ate_selecao else conferir_tag_do_manifesto(TAG_MANIFESTO)  # antes de qualquer cálculo
+    valores = manifesto.carregar()
+    inicio = datetime.now().astimezone()
+    pasta = SAIDAS / f"fase1-{inicio:%Y%m%dT%H%M%S}-{commit}"
+    pasta.mkdir(parents=True)
+    estado = colunas_estado(valores)[0]
+    grade = valores["grade"]["logistica"]["C"]
+    validacao, aquecimento, C, C_tipos, selecao, selecao_sha256, tipos = selecao_da_fase_1(valores, pasta)
     refs = {k: validacao[k].iloc[0] for k in ("eventos_sha256", "proventos_sha256")}
     print(f"C escolhido: {C} (pela média dos tipos de dia: {C_tipos})")
     if ate_selecao:
@@ -179,9 +193,11 @@ def fase_1(ate_selecao: bool) -> None:
 def fase_2(ate_selecao: bool) -> None:
     """Seleção dos quatro modelos nas validações de 2013 e 2014, no painel conjunto (pacote 8)."""
     if not ate_selecao:
+        commit_limpo()
+        tag = conferir_tag_do_manifesto(TAG_MANIFESTO)  # antes de qualquer cálculo (RNF7; ADR-0015)
+        ler_mensagem_da_tag_dos_modelos(tag["mensagem"], list(manifesto.carregar()["grade"]))
         raise SystemExit(
-            "a Fase 2 completa (22 janelas dos quatro modelos) espera a tag da seleção, sem nome no manifesto; "
-            "rode com --ate-selecao"
+            f"tag {TAG_MANIFESTO} conferida ({tag['commit'][:7]}); as 22 janelas da Fase 2 são do pacote 9"
         )
     comando = "python -m avaliacao --fase 2 --ate-selecao"
     commit = commit_limpo()
@@ -191,6 +207,9 @@ def fase_2(ate_selecao: bool) -> None:
     pasta.mkdir(parents=True)
     estado = colunas_estado(valores)[0]
 
+    pasta_fase_1 = pasta / "fase1"
+    pasta_fase_1.mkdir()
+    _, _, C, _, _, selecao_fase_1_sha256, _ = selecao_da_fase_1(valores, pasta_fase_1)  # ADR-0015: as duas numa tag
     validacao, aquecimento, contagem, painel = ensaio_validacao_dos_modelos(valores)
     validacao.to_csv(pasta / "previsoes-validacao.csv", index=False, lineterminator="\n")
     contagem.to_csv(pasta / "contagem-por-ativo.csv", index=False, lineterminator="\n")
@@ -203,7 +222,9 @@ def fase_2(ate_selecao: bool) -> None:
     estabilidade.to_csv(pasta / "estabilidade-gb.csv", index=False, lineterminator="\n")
     tentativas = selecao.attrs["tentativas"]
     (pasta / "mensagem-tag.txt").write_text(
-        mensagem_da_tag_dos_modelos(escolhas, selecao_sha256, sha256_dos_atributos(painel, valores), tentativas),
+        mensagem_da_tag_dos_modelos(
+            escolhas, selecao_sha256, sha256_dos_atributos(painel, valores), tentativas, C, selecao_fase_1_sha256
+        ),
         "utf-8",
         newline="\n",
     )

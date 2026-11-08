@@ -432,18 +432,43 @@ def previsoes_de_teste_do_modelo(
     return pd.concat(partes, ignore_index=True), aquecimento
 
 
-def mensagem_da_tag_dos_modelos(
-    escolhas: dict[str, object], selecao_sha256: str, atributos_sha256: str, tentativas: int
-) -> str:
-    """Mensagem da *tag* da seleção dos quatro modelos: o valor escolhido de cada um, o SHA-256 do `selecao.csv`, o da
-    matriz de atributos do painel canônico (crítica do pacote 8, A1) e as tentativas que rodaram (A5).
+CAMPOS_FASE_2 = ("tentativas", "selecao_sha256", "atributos_sha256")
 
-    O nome da *tag* da Fase 2 ainda não existe no manifesto (decisão pendente do autor); a mensagem fica pronta.
+
+def mensagem_da_tag_dos_modelos(
+    escolhas: dict[str, object],
+    selecao_sha256: str,
+    atributos_sha256: str,
+    tentativas: int,
+    C: float,
+    selecao_fase_1_sha256: str,
+) -> str:
+    """Mensagem da *tag* `[estudo] tag` (ADR-0015): as duas seleções numa *tag* só.
+
+    Campos da Fase 1 sem prefixo (`C`, `selecao_sha256`), que `ler_mensagem_da_tag` já lê; campos da Fase 2 com o
+    prefixo `fase2.`: o valor escolhido de cada modelo, as tentativas que rodaram (crítica do pacote 8, A5), o SHA-256
+    do `selecao.csv` e o da matriz de atributos do painel canônico (A1).
+    O código junta as duas; o autor só cria a *tag*.
     """
-    titulo = "Selecao dos quatro modelos nas validacoes de 2013 e 2014 (pacote 8)"
-    linhas = [f"{modelo} = {valor!r}" for modelo, valor in escolhas.items()]
-    rodape = f"\ntentativas = {tentativas}\nselecao_sha256 = {selecao_sha256}\natributos_sha256 = {atributos_sha256}\n"
-    return f"{titulo}\n\n" + "\n".join(linhas) + rodape
+    titulo = "Manifesto e selecoes das fases 1 e 2 antes de 2015 em diante (ADR-0013, §6e, f; ADR-0015)"
+    linhas = [f"C = {C!r}", f"selecao_sha256 = {selecao_fase_1_sha256}"]
+    linhas += [f"fase2.{modelo} = {valor!r}" for modelo, valor in escolhas.items()]
+    linhas += [
+        f"fase2.tentativas = {tentativas}",
+        f"fase2.selecao_sha256 = {selecao_sha256}",
+        f"fase2.atributos_sha256 = {atributos_sha256}",
+    ]
+    return f"{titulo}\n\n" + "\n".join(linhas) + "\n"
+
+
+def ler_mensagem_da_tag_dos_modelos(mensagem: str, modelos: list[str]) -> dict[str, str]:
+    """Campos `fase2.*` da mensagem: um por modelo e os três de `CAMPOS_FASE_2`; para se faltar, sobrar ou repetir."""
+    pares = re.findall(r"^fase2\.(\w+) = (\S+)$", mensagem, flags=re.MULTILINE)
+    campos = dict(pares)
+    esperados = {*modelos, *CAMPOS_FASE_2}
+    if len(pares) != len(campos) or set(campos) != esperados:
+        raise RuntimeError(f"mensagem da tag com campos fase2 {sorted(campos)}; esperado {sorted(esperados)}")
+    return campos
 
 
 def mensagem_da_tag(C: float, selecao_sha256: str) -> str:
@@ -485,8 +510,8 @@ def conferir_tag_do_manifesto(tag: str, raiz: Path = manifesto.RAIZ, remoto: str
         raise RuntimeError(f"a tag {tag} não está no servidor ({remoto}) com o mesmo objeto e o mesmo commit")
     if git("diff", "--quiet", tag, "--", manifesto.CAMINHO.name, check=False).returncode != 0:
         raise RuntimeError(f"manifesto.toml difere do da tag {tag}")
-    campos = ler_mensagem_da_tag(git("tag", "-l", "--format=%(contents)", tag).stdout)
-    return {"objeto": objeto, "commit": apontado, **campos}
+    mensagem = git("tag", "-l", "--format=%(contents)", tag).stdout
+    return {"objeto": objeto, "commit": apontado, **ler_mensagem_da_tag(mensagem), "mensagem": mensagem}
 
 
 def commit_limpo(raiz: Path = manifesto.RAIZ) -> str:
