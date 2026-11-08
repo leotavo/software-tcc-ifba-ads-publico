@@ -155,13 +155,34 @@ Do pacote 6: R-6 (maior salto sem evento −22,0%, PETR4; o "37%" do texto é a 
 32 pregões em 2013, contra 34 de aquecimento: nenhum atributo em 2013) e R-5 (grupo 2: a conta de 28/09 sobre a
 série bruta dá 31–51% e 40–60%; na série ajustada, 31–51% e 41–62%; a recontagem é condição da 3.3).
 
+## Comando da Fase 2 (pacote 8): seleção dos quatro modelos
+
+```bash
+python -m avaliacao --fase 2 --ate-selecao
+```
+
+Treina os quatro modelos (logística, árvore, *Random Forest* e *gradient boosting*) nas validações de 2013 e 2014, no
+painel conjunto dos sete ativos, cortado antes de 2015. São 12 tentativas, contadas e conferidas contra a soma das grades
+(RF30). Árvore e RF treinam com as dez sementes do manifesto; o valor de cada tentativa é a média das AB por semente
+(RF14). Grava, em `saidas/fase2-<início>-<commit>/`, `previsoes-validacao.csv` (uma previsão por semente),
+`contagem-por-ativo.csv`, `selecao.csv`, `ab-validacao-por-semente.csv`, `mensagem-tag.txt` (o valor escolhido de cada
+modelo e o SHA-256 do `selecao.csv`) e `SHA256SUMS`, e uma linha em `execucoes.tsv`. A execução completa da Fase 2 (22
+janelas dos quatro modelos) ainda não existe: espera a *tag* da seleção, cujo nome não está no manifesto.
+
+A previsão da RF roda com um processo: em paralelo, a soma das árvores muda de ordem entre execuções e o escore muda na
+última casa. O treino da RF usa todos os processadores, sem efeito no resultado. O GB para se o treino passar de 200.000
+linhas, porque a partir daí a biblioteca sorteia.
+
+**Medição de tempo e persistência** (fora do produto): `python tests/ouro/medicao_tempo.py --registrar` grava
+`tests/ouro/medicao-tempo.txt` e `tests/ouro/persistencia-acertos.txt`, e uma linha em `execucoes.tsv`.
+
 ## Estado
 
 | Fatia | Saída | Situação |
 |---|---|---|
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
 | R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014; medida, escolha de C, tabela de uma linha, relatório e comando único (falta a execução sobre as 22 janelas, depois da *tag* do manifesto) |
-| R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | — |
+| R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | em curso: eventos dos sete ativos (pacote 6), painel conjunto e validações (pacote 7), quatro modelos, sementes, seleção das 12 tentativas e medição de tempo (pacote 8); faltam as 22 janelas dos quatro modelos e as tabelas (pacote 9) |
 | R3 | Tabela 1 com intervalo e desfecho | — |
 
 ## Glossário
