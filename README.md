@@ -93,7 +93,8 @@ escolhido, a medida por tipo de dia (AB nos dias de alta, AB nos de baixa e *d* 
 tabela de uma linha e o relatório. Assim, o git prova que o C existia antes de qualquer previsão do teste.
 
 Cada execução grava a pasta `saidas/fase1-<início>-<commit>/` (`previsoes-validacao.csv`, `selecao.csv`,
-`mensagem-tag.txt` ou `previsoes-teste.csv`, `tabela-medida.csv` e `relatorio-execucao.md`, e `SHA256SUMS`) e uma linha
+`mensagem-tag.txt` ou `saltos-marcados.csv`, `previsoes-teste.csv`, `tabela-medida.csv` e `relatorio-execucao.md`, e
+`SHA256SUMS`) e uma linha
 em `execucoes.tsv`, que aponta para o `SHA256SUMS`. A pasta nunca é sobrescrita.
 
 **Forma da tabela.** As AB e as distâncias a 50% ficam em fração (×100 dá pontos) e a distância tem sinal (negativa
@@ -122,11 +123,21 @@ em `execucoes.tsv` passou de `81cc8f…` para `20950a…`, e o arquivo do portal
 (`notas_dismes`) e os seis grupos de linhas repetidas são parcelas reais (`repetidos_somam`), cada um com a fonte da
 companhia anotada no manifesto. Os 15 eventos novos do `eventos.csv` foram conferidos em 07/11/2026 contra os
 documentos (data de posição, data ex no COTAHIST e proporção) e estão com `conferido = sim`; o teste
-`test_o_6a_fecha_nos_sete_ativos` deixou de ser `xfail`. Falta a *tag* `manifesto-v2` antes de rodar a Fase 1 de novo.
+`test_o_6a_fecha_nos_sete_ativos` deixou de ser `xfail`. A *tag* `manifesto-v2` está no servidor desde 07/11/2026.
+
+**Alarme de saltos (RF05, T11).** Salto do dia = abertura / fechamento anterior − 1, na série ajustada. O alarme marca o
+dia sem evento de capital com salto acima de 30% (`[eventos] limite_salto_alarme`) e o dia "ex" de um evento cujo salto
+ajustado fica igual ou acima da tolerância da razão, 3% (`tolerancia_razao`; a cisão, isenta, só acima de 30%). É só
+alarme: não para a execução, e o dia marcado é conferido à mão.
+- **Execução** (`python -m avaliacao --fase 1`, rodada completa): o ativo do painel (LREN3) e o BOVA11; grava
+  `saltos-marcados.csv` e põe a contagem no relatório.
+- **`gerar_ouro.py`** (sete ativos): grava `tests/ouro/saltos-marcados.csv`. A lista sai vazia; o maior salto que sobra é
+  o de −22,0% da PETR4 em 09/03/2020, afirmado no teste T11.
 
 ## Regressão (`tests/ouro/`)
 
-Confere o leitor e o estado do dia contra números já publicados no texto (R-1, R-2, R-3 e R-7), o fechamento "com" dos
+Confere o leitor e o estado do dia contra números já publicados no texto (R-1, R-2, R-3, R-7 e R-8) e publica uma
+contagem que o texto não tinha (R-9); confere ainda o fechamento "com" dos
 proventos da LREN3 contra o COTAHIST (T-fator, 73 datas) e a taxa de "sobe" da LREN3 na série bruta (R-4, condição de
 origem; depois do ajuste ela muda por construção). O estado do produto é comparado data a data com o do script de 28/09.
 Sobre a LREN3 ajustada, o T3 e o T6 conferem que truncar a série e acrescentar um evento posterior não mudam os
@@ -135,7 +146,14 @@ atributos de dias anteriores. O oráculo é uma cópia fixada por SHA-256 do scr
 `tests/ouro/diferenca-filtro.txt`, que compara o filtro do produto com o desse script, e grava a conciliação de eventos
 dos sete ativos: `mudancas.csv` (toda mudança de DISMES, com a situação), `descartes.csv`, `mudancas-sem-salto.csv` (com
 a limitação no cabeçalho), `listados.csv` (datas de `RENDIMENTO` da PETR4; a tabela do relatório vem no pacote 9) e
-`conciliacao-pendencias.txt`.
+`conciliacao-pendencias.txt`. A terceira parte grava `conta_saltos.saida.txt` (saída da cópia fixada do script de
+22/10, oráculo do R-6), `saltos-marcados.csv` (alarme nas sete séries ajustadas) e `taxa-sobe-por-regime.csv` (R-5).
+
+Do pacote 6: R-6 (maior salto sem evento −22,0%, PETR4; o "37%" do texto é a cisão da EQTL3, e o menor desdobramento
+é −66,6%, TOTS3), R-8 (semestres com maioria de baixa: quatro na janela de 2017, a mesma lista começando de 2016 a 2019, seis na de
+2015; a cópia de 28/09 roda sobre o estado do produto e a saída confere texto a texto), R-9 (a ABEV3 tem
+32 pregões em 2013, contra 34 de aquecimento: nenhum atributo em 2013) e R-5 (grupo 2: a conta de 28/09 sobre a
+série bruta dá 31–51% e 40–60%; na série ajustada, 31–51% e 41–62%; a recontagem é condição da 3.3).
 
 ## Estado
 

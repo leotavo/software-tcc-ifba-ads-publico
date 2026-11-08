@@ -244,6 +244,38 @@ def ajustar(serie: pd.DataFrame, tabela: pd.DataFrame) -> pd.DataFrame:
     return ajustada
 
 
+MOTIVO_SEM_EVENTO = "sem evento"
+MOTIVO_NAO_REMOVE = "evento nao remove o salto"
+COLUNAS_SALTOS = ["ativo", "data", "salto", "motivo"]
+
+
+def saltos_marcados(
+    ajustada: pd.DataFrame, capital: pd.DataFrame, limite: float, tolerancia: float, cisao_isenta: bool
+) -> pd.DataFrame:
+    """Alarme de saltos (RF05, T11) na série ajustada de um ativo; só alarme, não para a execução.
+
+    Salto do dia = abertura / fechamento anterior - 1. Marca dois casos (D-SW10):
+    - `sem evento`: |salto| estritamente acima de `limite` (`[eventos] limite_salto_alarme`) num dia que não é "ex"
+      de evento de capital;
+    - `evento nao remove o salto`: no dia "ex" de um evento de capital, |salto| igual ou acima de `tolerancia`
+      (`[eventos] tolerancia_razao`), ou acima de `limite` numa cisão isenta (`cisao_isenta`, `[eventos]
+      cisao_isenta_razao`). Na série ajustada, esse salto é o desvio da razão de preço contra o fator do evento e o do
+      provento da mesma data, a conta de `conferir_razao`; um fator errado aparece aqui mesmo quando sobra menos que o
+      limite (crítica do resto do pacote 6, B2).
+    `capital` é a saída de `ler_capital` para o mesmo ativo. Devolve uma linha por dia marcado, em ordem de data.
+    """
+    _conferir_serie(ajustada)
+    salto = ajustada["abertura"] / ajustada["fechamento"].shift(1) - 1
+    isentos = set(capital.loc[capital["tipo"] == "cisao", "data_ex"]) if cisao_isenta else set()
+    eventos = set(capital["data_ex"])
+    conferido = ajustada["data"].isin(eventos - isentos)  # dia ex com razão conferida pela tolerância
+    marca = (~conferido & (salto.abs() > limite)) | (conferido & (salto.abs() >= tolerancia))
+    marcados = ajustada.loc[marca, ["ativo", "data"]].copy()
+    marcados["salto"] = salto[marcados.index]
+    marcados["motivo"] = [MOTIVO_NAO_REMOVE if data in eventos else MOTIVO_SEM_EVENTO for data in marcados["data"]]
+    return marcados[COLUNAS_SALTOS].reset_index(drop=True)
+
+
 def ler_portal(caminho: Path, isin: str, regras: dict) -> pd.DataFrame:
     """Eventos em ações do portal da B3 (`stockDividends`) de um ISIN de ação, sem repetição.
 

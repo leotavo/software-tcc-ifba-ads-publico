@@ -19,7 +19,16 @@ from avaliacao.alvo import fim_do_rotulo, rotular
 from avaliacao.atributos import calcular, colunas
 from avaliacao.dados import conferir, ler_zips
 from avaliacao.estado import estado_do_dia
-from avaliacao.eventos import ajustar, conferir_regras, fatores, ler_capital, ler_proventos, pendentes
+from avaliacao.eventos import (
+    COLUNAS_AJUSTADAS,
+    ajustar,
+    conferir_regras,
+    fatores,
+    ler_capital,
+    ler_proventos,
+    pendentes,
+    saltos_marcados,
+)
 from avaliacao.modelos import linhas_elegiveis, prever, treinar_janela
 from avaliacao.particao import janelas_de_teste, origens_de_validacao, particionar
 
@@ -95,6 +104,30 @@ def montar_painel(valores: dict, ate: pd.Timestamp | None = None) -> pd.DataFram
     for nome in colunas_estado(valores):
         painel[nome] = painel["data"].map(estado_do_dia(ref, int(nome.split("_")[1])))
     return painel
+
+
+def marcar_saltos(painel: pd.DataFrame, valores: dict) -> pd.DataFrame:
+    """Alarme de saltos (RF05) na série ajustada do ativo do painel e no BOVA11, que define o estado do dia.
+
+    Regras em `eventos.saltos_marcados`, com `limite_salto_alarme`, `tolerancia_razao` e `cisao_isenta_razao` do
+    manifesto. O BOVA11 entra bruto e sem evento de capital, como em `montar_painel`. Só alarme: a lista vai para
+    `saltos-marcados.csv` da execução e a contagem, para o relatório; o dia marcado é conferido à mão.
+    """
+    ev = valores["eventos"]
+    ativos = valores["ativos"]
+    referencia = ativos["referencia_estado"]
+    bova = ler_zips(
+        manifesto.arquivos_cotahist(valores), [referencia], ativos["mercado"], valores["dados"]["codificacao"]
+    )
+    bova = bova[bova["data"] <= painel["data"].max()].reset_index(drop=True)
+    sem_capital = pd.DataFrame({"data_ex": pd.to_datetime([]), "tipo": pd.Series([], dtype=str)})
+    capital = ler_capital(manifesto.RAIZ / ev["capital"], ATIVO, ev["cisao"])
+    regras = (ev["limite_salto_alarme"], ev["tolerancia_razao"], ev["cisao_isenta_razao"])
+    partes = [
+        saltos_marcados(painel[COLUNAS_AJUSTADAS].reset_index(drop=True), capital, *regras),
+        saltos_marcados(bova[COLUNAS_AJUSTADAS], sem_capital, *regras),
+    ]
+    return pd.concat(partes, ignore_index=True)
 
 
 def prever_corte(

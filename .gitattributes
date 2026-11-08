@@ -1,5 +1,10 @@
 # Cópias fixadas por SHA-256: bytes intactos, sem conversão de fim de linha.
 tests/ouro/original/*.py -text
+tests/ouro/original/*.txt -text
+
+# Saídas gravadas pelo gerar_ouro.py (LF): mesmos bytes em qualquer máquina (crítica do resto do pacote 6, B7).
+tests/ouro/*.csv -text
+tests/ouro/*.txt -text
 
 # Arquivo de eventos com SHA-256 nas previsões (RF11): mesmos bytes em qualquer máquina.
 eventos.csv -text

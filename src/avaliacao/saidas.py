@@ -82,6 +82,10 @@ def relatorio(campos: dict) -> str:
         f"Ativo-dias: {medida['ativo_dias_alta']} de alta e {medida['ativo_dias_baixa']} de baixa; taxa-base de "
         f'"sobe": {medida["taxa_base_alta"]:.4f} e {medida["taxa_base_baixa"]:.4f}.',
         "",
+        "## Alarme de saltos (RF05)",
+        "",
+        f"Dias marcados em `saltos-marcados.csv`: {campos['saltos_marcados']} (ativo e BOVA11; conferir à mão).",
+        "",
         "## Linhas de aquecimento fora (RF12)",
         "",
         "Por corte, treino/avaliação: "

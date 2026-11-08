@@ -27,6 +27,7 @@ from avaliacao.execucao import (
     commit_limpo,
     conferir_tag_do_manifesto,
     ensaio_validacao,
+    marcar_saltos,
     mensagem_da_tag,
     montar_painel,
     previsoes_de_teste,
@@ -118,6 +119,10 @@ def fase_1(ate_selecao: bool) -> None:
         )
 
     painel = montar_painel(valores)
+    saltos = marcar_saltos(painel, valores)
+    saltos.to_csv(pasta / "saltos-marcados.csv", index=False, lineterminator="\n", date_format="%Y-%m-%d")
+    if not saltos.empty:
+        print(f"alarme: {len(saltos)} salto(s) marcado(s) em saltos-marcados.csv; conferir à mão (RF05)")
     teste, aquecimento_teste = previsoes_de_teste(painel, C, valores, referencias_do_ajuste(valores))
     teste.to_csv(pasta / "previsoes-teste.csv", index=False, lineterminator="\n")
     medida = medida_por_estado(teste, estado)
@@ -149,6 +154,7 @@ def fase_1(ate_selecao: bool) -> None:
             "ativos": ATIVO,
             "janelas": len(aquecimento_teste),
             "linhas_teste": len(teste),
+            "saltos_marcados": len(saltos),
             "medida": medida,
             "aquecimento": aquecimento_todo,
             "fora": FORA_FASE_1,

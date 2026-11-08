@@ -34,6 +34,12 @@ def espioes(tmp_path, monkeypatch):
         chamadas.append(("painel", ate))
         return "painel inteiro"
 
+    def saltos(painel_recebido, valores):
+        chamadas.append("saltos")
+        return pd.DataFrame(
+            {"ativo": ["LREN3"], "data": [pd.Timestamp("2016-03-04")], "salto": [0.31], "motivo": ["sem evento"]}
+        )
+
     def teste(painel_recebido, C, valores, referencias):
         chamadas.append(("teste", C))
         previsoes = pd.DataFrame(
@@ -45,6 +51,7 @@ def espioes(tmp_path, monkeypatch):
     monkeypatch.setattr(comando, "conferir_tag_do_manifesto", conferir_tag)
     monkeypatch.setattr(comando, "ensaio_validacao", ensaio)
     monkeypatch.setattr(comando, "montar_painel", painel)
+    monkeypatch.setattr(comando, "marcar_saltos", saltos)
     monkeypatch.setattr(comando, "previsoes_de_teste", teste)
     monkeypatch.setattr(comando, "referencias_do_ajuste", lambda valores: {})
     monkeypatch.setattr(comando, "registrar", lambda linha, caminho: registros.append(linha))
@@ -77,11 +84,14 @@ def test_execucao_completa_confere_a_tag_antes_e_usa_o_C_escolhido(espioes):
     tag.update(_selecionar(espioes))
     chamadas.clear()
     comando.fase_1(ate_selecao=False)
-    assert chamadas == ["tag", "ensaio", ("painel", None), ("teste", C_CERTO)]
+    assert chamadas == ["tag", "ensaio", ("painel", None), "saltos", ("teste", C_CERTO)]
+    (marcados,) = pasta.glob("fase1-*/saltos-marcados.csv")  # RF05: a lista do alarme sai com a execução
+    assert marcados.read_text("utf-8").splitlines() == ["ativo,data,salto,motivo", "LREN3,2016-03-04,0.31,sem evento"]
     (tabela,) = pasta.glob("fase1-*/tabela-medida.csv")
     assert pd.read_csv(tabela)["configuracao"].tolist() == [f"C={C_CERTO}"]
     (relatorio,) = pasta.glob("fase1-*/relatorio-execucao.md")
     assert "o" * 40 in relatorio.read_text("utf-8")
+    assert "Dias marcados em `saltos-marcados.csv`: 1" in relatorio.read_text("utf-8")
     assert len(registros) == 2
 
 
