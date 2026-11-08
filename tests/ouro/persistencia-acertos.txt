@@ -1,0 +1,17 @@
+# Persistência dos acertos nas validações de 2013 e 2014
+
+Autocorrelação da taxa de acerto diária de cada tipo de dia (datas daquele tipo em sequência, dentro de cada
+validação; média das duas). Configuração escolhida de cada modelo; árvore e RF pela média das sementes
+por data.
+Não toca 2015 em diante. O bloco de 10 continua decidindo (painel 87); este número é só publicado.
+
+| modelo | tipo de dia | r1 | r2 | r3 | r4 | r5 | r6 | r7 | r8 | r9 | r10 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| logistica | alta | +0.429 | +0.098 | -0.027 | -0.108 | -0.043 | +0.064 | -0.028 | -0.062 | -0.039 | -0.098 |
+| logistica | baixa | +0.434 | +0.228 | +0.127 | +0.038 | -0.059 | +0.054 | +0.005 | +0.020 | +0.033 | +0.032 |
+| arvore | alta | +0.342 | +0.126 | -0.066 | -0.202 | -0.181 | -0.100 | -0.183 | -0.100 | -0.089 | -0.024 |
+| arvore | baixa | +0.271 | +0.100 | +0.080 | +0.073 | -0.014 | -0.020 | -0.057 | -0.050 | -0.159 | -0.104 |
+| random_forest | alta | +0.315 | +0.051 | -0.038 | +0.008 | +0.019 | -0.054 | -0.088 | -0.103 | +0.029 | -0.029 |
+| random_forest | baixa | +0.289 | +0.093 | +0.056 | -0.019 | -0.065 | -0.011 | -0.010 | +0.015 | -0.050 | +0.026 |
+| hist_gradient_boosting | alta | +0.145 | -0.019 | -0.088 | +0.049 | -0.020 | +0.013 | -0.058 | -0.136 | -0.062 | +0.123 |
+| hist_gradient_boosting | baixa | +0.221 | +0.076 | +0.061 | +0.047 | -0.020 | +0.035 | +0.028 | -0.051 | +0.017 | +0.061 |

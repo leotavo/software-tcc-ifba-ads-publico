@@ -115,3 +115,85 @@ def test_escolha_diferente_da_registrada_na_tag_para_antes_do_painel(espioes, ca
         comando.fase_1(ate_selecao=False)
     assert chamadas == ["tag", "ensaio"]
     assert len(registros) == 1  # só a do --ate-selecao
+
+
+@pytest.fixture
+def espioes_fase_2(tmp_path, monkeypatch):
+    from test_selecao_modelos import _quatro
+
+    chamadas, registros = [], []
+
+    def ensaio(valores):
+        chamadas.append("ensaio dos modelos")
+        validacao = _quatro().assign(eventos_sha256="e" * 64, proventos_sha256="p" * 64)
+        aquecimento = {"V2013": {"treino": 204, "avaliacao": 32}, "V2014": {"treino": 231, "avaliacao": 2}}
+        contagem = pd.DataFrame({"janela": ["V2013"], "modelo": ["arvore"], "valor": [3], "ativo": ["ABEV3"]})
+        return validacao, aquecimento, contagem, "painel cortado"
+
+    def estabilidade(painel, valores, modelo):
+        chamadas.append(("estabilidade", painel, modelo))
+        return pd.DataFrame({"modelo": [modelo] * 2, "perturbacao": [0, 1], "escolhida": [50, 100]})
+
+    def proibido(*args, **kwargs):
+        chamadas.append("proibido")
+        raise AssertionError("a Fase 2 com --ate-selecao não monta o painel inteiro nem confere a tag")
+
+    monkeypatch.setattr(comando, "commit_limpo", lambda: "abc1234")
+    monkeypatch.setattr(comando, "ensaio_validacao_dos_modelos", ensaio)
+    monkeypatch.setattr(comando, "estabilidade_da_escolha", estabilidade)
+    monkeypatch.setattr(comando, "sha256_dos_atributos", lambda painel, valores: "a" * 64)
+    monkeypatch.setattr(comando, "montar_painel", proibido)
+    monkeypatch.setattr(comando, "conferir_tag_do_manifesto", proibido)
+    monkeypatch.setattr(comando, "registrar", lambda linha, caminho: registros.append(linha))
+    monkeypatch.setattr(comando, "SAIDAS", tmp_path)
+    return chamadas, registros, tmp_path
+
+
+@pytest.mark.rf("RF13", "RF14", "RF30", "RNF7")
+def test_fase_2_ate_selecao_escolhe_os_quatro_sem_ler_o_teste(espioes_fase_2):
+    chamadas, registros, pasta = espioes_fase_2
+    comando.main(["--fase", "2", "--ate-selecao"])
+    assert chamadas == ["ensaio dos modelos", ("estabilidade", "painel cortado", "hist_gradient_boosting")]
+    (saida,) = pasta.glob("fase2-*")
+    nomes = {p.name for p in saida.iterdir()}
+    assert nomes == {
+        "previsoes-validacao.csv",
+        "contagem-por-ativo.csv",
+        "selecao.csv",
+        "ab-validacao-por-semente.csv",
+        "mensagem-tag.txt",
+        "estabilidade-gb.csv",
+        "SHA256SUMS",
+    }
+    selecao = pd.read_csv(saida / "selecao.csv")
+    assert len(selecao) == 12 and selecao["escolhida"].sum() == 4
+    mensagem = (saida / "mensagem-tag.txt").read_text("utf-8")
+    assert "arvore = 3\n" in mensagem and "logistica = 0.1\n" in mensagem and "selecao_sha256 = " in mensagem
+    assert "tentativas = 12\n" in mensagem and f"atributos_sha256 = {'a' * 64}\n" in mensagem  # A5 e A1
+    assert len(registros) == 1 and registros[0]["comando"] == "python -m avaliacao --fase 2 --ate-selecao"
+    assert registros[0]["aquecimento_fora"] == "V2013=204/32;V2014=231/2"
+
+
+@pytest.mark.rf("RNF7")
+def test_fase_2_completa_ainda_nao_existe(espioes_fase_2):
+    chamadas, registros, pasta = espioes_fase_2
+    with pytest.raises(SystemExit, match="ate-selecao"):
+        comando.main(["--fase", "2"])
+    assert chamadas == [] and registros == [] and not list(pasta.iterdir())
+
+
+@pytest.mark.rf("RF13", "RNF7")
+def test_a4_validacoes_dos_modelos_cortam_o_painel_antes_de_2015(monkeypatch):
+    from avaliacao import execucao
+
+    vistos = []
+
+    def painel(valores, ate=None, ativos=None):
+        vistos.append((ate, ativos))
+        return "painel"
+
+    monkeypatch.setattr(execucao, "montar_painel", painel)
+    monkeypatch.setattr(execucao, "validacoes_dos_modelos", lambda p, valores, modelos: ("prev", {}, "cont"))
+    valores = comando.manifesto.carregar()
+    assert execucao.ensaio_validacao_dos_modelos(valores) == ("prev", {}, "cont", "painel")
+    assert vistos == [(pd.Timestamp("2015-01-01"), valores["ativos"]["codigos"])]

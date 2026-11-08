@@ -7,12 +7,14 @@ eventos, do rótulo, dos atributos e do estado: nenhum número do ensaio é calc
 """
 
 import csv
+import hashlib
 import platform
 import re
 import subprocess
 from importlib import metadata
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from avaliacao import manifesto
@@ -30,7 +32,8 @@ from avaliacao.eventos import (
     pendentes,
     saltos_marcados,
 )
-from avaliacao.modelos import linhas_elegiveis, prever, treinar_janela
+from avaliacao.medida import ab_das_validacoes, escolher
+from avaliacao.modelos import linhas_elegiveis, parametro_da_grade, prever, sementes_do_corte, treinar_janela
 from avaliacao.particao import janelas_de_teste, origens_de_validacao, particionar
 
 ATIVO = "LREN3"  # fatia R1; os outros ativos entram na Fase 2
@@ -187,6 +190,78 @@ def limite_do_corte(janela: str, corte: tuple[pd.Timestamp, pd.Timestamp], valor
     raise ValueError(f"corte {inicio.date()}–{fim.date()} atravessa o início do teste ({teste_inicio.date()})")
 
 
+def prever_corte_modelo(
+    painel: pd.DataFrame,
+    corte: tuple[pd.Timestamp, pd.Timestamp],
+    janela: str,
+    modelo: str,
+    valor,
+    valores: dict,
+    referencias: dict[str, str],
+    contagem: list[dict] | None = None,
+    indice_janela: int | None = None,
+) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Previsões de um corte para um modelo e um valor da grade, uma por semente, no esquema do RF11.
+
+    A partição corta por data e purga, com o limite de rótulo que `limite_do_corte` tira do corte e do manifesto;
+    `linhas_elegiveis` decide o que entra, no treino (dentro de `treinar_janela`) e na avaliação (aqui). Árvore e RF
+    treinam uma vez por semente (`sementes_do_corte`, com `indice_janela` nas janelas de teste) e cada linha avaliada
+    sai uma vez por semente, com a coluna `semente`; nos outros dois, `semente` fica vazia (RF11, RF14). As linhas que
+    entram no *fit* e na avaliação não dependem da semente. Com `contagem`, acrescenta a ela uma linha por ativo do
+    painel: linhas no *fit*, linhas avaliadas e aquecimento fora (RF12; crítica do pacote 7, A3).
+    """
+    atributos = colunas(valores["atributos"])
+    treino, avaliacao = particionar(painel, *corte, limite_rotulo=limite_do_corte(janela, corte, valores))
+    aquecimento = painel["aquecimento"].astype(bool)
+    fora = {"treino": int(aquecimento.loc[treino].sum()), "avaliacao": int(aquecimento.loc[avaliacao].sum())}
+    elegiveis = avaliacao[linhas_elegiveis(painel.loc[avaliacao]).to_numpy()]
+    linhas = painel.loc[elegiveis]
+    base = {
+        "data": linhas["data"].dt.strftime("%Y-%m-%d"),
+        "fim_rotulo": linhas["fim_rotulo"].dt.strftime("%Y-%m-%d"),
+        **referencias,
+        "ativo": linhas["ativo"],
+        "janela": janela,
+        "modelo": modelo,
+        "parametro": parametro_da_grade(valores["grade"][modelo]),
+        "valor": pd.Series([valor] * len(linhas), index=linhas.index, dtype=object),  # 3 não vira 3.0 ao juntar
+    }
+    partes = []
+    for semente in sementes_do_corte(modelo, valores, indice_janela):
+        estimador, no_fit = treinar_janela(
+            painel, treino, corte[0], valor, valores, atributos, modelo=modelo, semente=semente
+        )
+        escore, previsao = prever(estimador, linhas[atributos], valores["treino"]["limiar_decisao"])
+        partes.append(
+            pd.DataFrame(
+                {
+                    **base,
+                    "semente": pd.array([semente] * len(linhas), dtype="Int64"),
+                    "rotulo": linhas["rotulo"].astype(int),
+                    **{nome: linhas[nome] for nome in colunas_estado(valores)},
+                    "escore": escore,
+                    "previsao": previsao,
+                }
+            )
+        )
+    if contagem is not None:
+        ativo = painel["ativo"]
+        for codigo in ativo.unique():
+            contagem.append(
+                {
+                    "janela": janela,
+                    "modelo": modelo,
+                    "valor": valor,
+                    "ativo": codigo,
+                    "fit": int((ativo.loc[no_fit] == codigo).sum()),
+                    "avaliadas": int((ativo.loc[elegiveis] == codigo).sum()),
+                    "aquecimento_treino": int((aquecimento.loc[treino] & (ativo.loc[treino] == codigo)).sum()),
+                    "aquecimento_avaliacao": int((aquecimento.loc[avaliacao] & (ativo.loc[avaliacao] == codigo)).sum()),
+                }
+            )
+    return pd.concat(partes, ignore_index=True), fora
+
+
 def prever_corte(
     painel: pd.DataFrame,
     corte: tuple[pd.Timestamp, pd.Timestamp],
@@ -196,52 +271,19 @@ def prever_corte(
     referencias: dict[str, str],
     contagem: list[dict] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, int]]:
-    """Previsões de um corte no esquema do RF11 e as linhas de aquecimento que ficaram fora, no treino e na avaliação.
-
-    A partição corta por data e purga, com o limite de rótulo que `limite_do_corte` tira do corte e do manifesto;
-    `linhas_elegiveis` decide o que entra, no treino (dentro de `treinar_janela`) e na avaliação (aqui). Com
-    `contagem`, acrescenta a ela uma linha por ativo do painel: linhas no *fit*, linhas avaliadas e aquecimento fora
-    (RF12; crítica do pacote 7, A3).
+    """Previsões da logística num corte, no esquema da fatia R1: a coluna `C` no lugar de `parametro`, `valor` e
+    `semente`. A Fase 1 grava este esquema; a *tag* do manifesto guarda o SHA-256 da seleção feita com ele.
     """
-    atributos = colunas(valores["atributos"])
-    treino, avaliacao = particionar(painel, *corte, limite_rotulo=limite_do_corte(janela, corte, valores))
-    modelo, no_fit = treinar_janela(painel, treino, corte[0], C, valores, atributos)
-    aquecimento = painel["aquecimento"].astype(bool)
-    fora = {"treino": int(aquecimento.loc[treino].sum()), "avaliacao": int(aquecimento.loc[avaliacao].sum())}
-    elegiveis = avaliacao[linhas_elegiveis(painel.loc[avaliacao]).to_numpy()]
+    parcial = [] if contagem is not None else None
+    previsoes, fora = prever_corte_modelo(painel, corte, janela, MODELO, C, valores, referencias, parcial)
     if contagem is not None:
-        ativo = painel["ativo"]
-        for codigo in ativo.unique():
+        for linha in parcial:
             contagem.append(
-                {
-                    "janela": janela,
-                    "C": C,
-                    "ativo": codigo,
-                    "fit": int((ativo.loc[no_fit] == codigo).sum()),
-                    "avaliadas": int((ativo.loc[elegiveis] == codigo).sum()),
-                    "aquecimento_treino": int((aquecimento.loc[treino] & (ativo.loc[treino] == codigo)).sum()),
-                    "aquecimento_avaliacao": int((aquecimento.loc[avaliacao] & (ativo.loc[avaliacao] == codigo)).sum()),
-                }
+                {"janela": linha["janela"], "C": linha["valor"]}
+                | {k: v for k, v in linha.items() if k not in ("janela", "modelo", "valor")}
             )
-    avaliacao = elegiveis
-    escore, previsao = prever(modelo, painel.loc[avaliacao, atributos], valores["treino"]["limiar_decisao"])
-    linhas = painel.loc[avaliacao]
-    previsoes = pd.DataFrame(
-        {
-            "data": linhas["data"].dt.strftime("%Y-%m-%d"),
-            "fim_rotulo": linhas["fim_rotulo"].dt.strftime("%Y-%m-%d"),
-            **referencias,
-            "ativo": linhas["ativo"],
-            "janela": janela,
-            "modelo": MODELO,
-            "C": C,
-            "rotulo": linhas["rotulo"].astype(int),
-            **{nome: linhas[nome] for nome in colunas_estado(valores)},
-            "escore": escore,
-            "previsao": previsao,
-        }
-    ).reset_index(drop=True)
-    return previsoes, fora
+    previsoes = previsoes.drop(columns=["parametro", "semente"]).rename(columns={"valor": "C"})
+    return previsoes.astype({"C": float}), fora
 
 
 def validacoes(painel: pd.DataFrame, valores: dict) -> tuple[pd.DataFrame, dict[str, dict[str, int]], pd.DataFrame]:
@@ -289,6 +331,119 @@ def previsoes_de_teste(
         previsoes, aquecimento[janela] = prever_corte(painel, corte, janela, C, valores, referencias)
         partes.append(previsoes)
     return pd.concat(partes, ignore_index=True), aquecimento
+
+
+def validacoes_dos_modelos(
+    painel: pd.DataFrame, valores: dict, modelos: list[str] | None = None
+) -> tuple[pd.DataFrame, dict[str, dict[str, int]], pd.DataFrame]:
+    """Previsões das tentativas dos modelos nas validações de 2013 e 2014 de um painel (Fase 2, pacote 8; RF13).
+
+    Um modelo por tentativa, semente e validação, treinado com os ativos do painel juntos (RF33). Sem `modelos`, os
+    quatro, na ordem de `[grade.*]` do manifesto: 12 tentativas. Árvore e RF saem com uma linha por semente. Devolve
+    também as linhas de aquecimento fora, por validação (iguais em todos os modelos), e a contagem por ativo.
+    """
+    referencias = referencias_do_ajuste(valores)
+    partes, aquecimento, contagem = [], {}, []
+    for modelo in modelos if modelos is not None else list(valores["grade"]):
+        grade = valores["grade"][modelo]
+        for valor in grade[parametro_da_grade(grade)]:
+            for corte in origens_de_validacao(valores["periodos"]["validacao"]):
+                janela = f"V{corte[0].year}"
+                previsoes, aquecimento[janela] = prever_corte_modelo(
+                    painel, corte, janela, modelo, valor, valores, referencias, contagem
+                )
+                partes.append(previsoes)
+    return pd.concat(partes, ignore_index=True), aquecimento, pd.DataFrame(contagem)
+
+
+def sha256_dos_atributos(painel: pd.DataFrame, valores: dict) -> str:
+    """SHA-256 da matriz de atributos do painel, com ativo e data, bit a bit (crítica do pacote 8, A1).
+
+    A escolha do GB muda com perturbação de 1e-14 nos atributos; o painel canônico da seleção é o cortado antes de
+    `[periodos] teste_inicio`, antes do ajuste. Este SHA-256 vai na mensagem da *tag* da seleção e prova qual matriz
+    escolheu.
+    """
+    atributos = colunas(valores["atributos"])
+    soma = hashlib.sha256()
+    soma.update("\n".join(painel["ativo"].astype(str) + " " + painel["data"].dt.strftime("%Y-%m-%d")).encode())
+    soma.update(np.ascontiguousarray(painel[atributos].to_numpy(dtype="float64")).tobytes())
+    return soma.hexdigest()
+
+
+def ensaio_validacao_dos_modelos(
+    valores: dict, modelos: list[str] | None = None
+) -> tuple[pd.DataFrame, dict[str, dict[str, int]], pd.DataFrame, pd.DataFrame]:
+    """Validações dos modelos no painel conjunto dos sete ativos, sem preço de 2015 em diante.
+
+    O painel é cortado antes do ajuste, como em `ensaio_validacao`: é o painel canônico da seleção (crítica do pacote
+    8, A1). Devolve as previsões, o aquecimento fora, a contagem por ativo e o próprio painel, para o SHA-256 dos
+    atributos e a medida de estabilidade.
+    """
+    teste_inicio = pd.Timestamp(f"{valores['periodos']['teste_inicio']}-01-01")
+    painel = montar_painel(valores, ate=teste_inicio, ativos=valores["ativos"]["codigos"])
+    return (*validacoes_dos_modelos(painel, valores, modelos), painel)
+
+
+def estabilidade_da_escolha(
+    painel: pd.DataFrame, valores: dict, modelo: str, perturbacoes: int = 5, escala: float = 1e-14
+) -> pd.DataFrame:
+    """Escolha de um modelo sob perturbações relativas de `escala` nos atributos (crítica do pacote 8, A1).
+
+    Na perturbação k (1 a `perturbacoes`), cada atributo é multiplicado por 1 + `escala` x u, com u uniforme em [-1, 1]
+    de `numpy.random.default_rng(k)`; a perturbação 0 é o painel sem mudança. Uma linha por perturbação, com a AB média
+    de cada valor da grade e o valor escolhido pela regra do RF13. Só modelo sem semente: a medida é do GB.
+    """
+    if modelo in valores["sementes"]["aplica_a"]:
+        raise ValueError(f"{modelo} sorteia; a medida de estabilidade é para modelo sem semente")
+    atributos = colunas(valores["atributos"])
+    teste_inicio = pd.Timestamp(f"{valores['periodos']['teste_inicio']}-01-01")
+    grade = valores["grade"][modelo][parametro_da_grade(valores["grade"][modelo])]
+    linhas = []
+    for k in range(perturbacoes + 1):
+        alterado = painel.copy()
+        if k:
+            ruido = np.random.default_rng(k).uniform(-1, 1, size=(len(painel), len(atributos)))
+            alterado[atributos] = painel[atributos].to_numpy() * (1 + escala * ruido)
+        previsoes = validacoes_dos_modelos(alterado, valores, [modelo])[0]
+        medias = ab_das_validacoes(previsoes, "valor", teste_inicio, valores["periodos"]["validacao"])
+        linha = {"modelo": modelo, "perturbacao": k, "escala": escala if k else 0.0}
+        linha |= {f"ab_{valor}": ab for valor, ab in zip(medias["valor"], medias["ab"], strict=True)}
+        linhas.append(linha | {"escolhida": escolher(medias, "valor", grade)})
+    return pd.DataFrame(linhas)
+
+
+def previsoes_de_teste_do_modelo(
+    painel: pd.DataFrame, modelo: str, valor, valores: dict, referencias: dict[str, str]
+) -> tuple[pd.DataFrame, dict[str, dict[str, int]]]:
+    """Previsões de um modelo nas 22 janelas de teste, com o valor escolhido nas validações (`J00` a `J21`).
+
+    Cada janela treina de novo, com todo o passado purgado (treino crescente), e a mesma configuração; árvore e RF
+    usam as sementes do manifesto mais o índice da janela (`[sementes] por_janela`).
+    """
+    periodos = valores["periodos"]
+    cortes = janelas_de_teste(periodos["teste_inicio"], periodos["ano_fim"], periodos["janela_meses"])
+    partes, aquecimento = [], {}
+    for indice, corte in enumerate(cortes):
+        janela = f"J{indice:02d}"
+        previsoes, aquecimento[janela] = prever_corte_modelo(
+            painel, corte, janela, modelo, valor, valores, referencias, indice_janela=indice
+        )
+        partes.append(previsoes)
+    return pd.concat(partes, ignore_index=True), aquecimento
+
+
+def mensagem_da_tag_dos_modelos(
+    escolhas: dict[str, object], selecao_sha256: str, atributos_sha256: str, tentativas: int
+) -> str:
+    """Mensagem da *tag* da seleção dos quatro modelos: o valor escolhido de cada um, o SHA-256 do `selecao.csv`, o da
+    matriz de atributos do painel canônico (crítica do pacote 8, A1) e as tentativas que rodaram (A5).
+
+    O nome da *tag* da Fase 2 ainda não existe no manifesto (decisão pendente do autor); a mensagem fica pronta.
+    """
+    titulo = "Selecao dos quatro modelos nas validacoes de 2013 e 2014 (pacote 8)"
+    linhas = [f"{modelo} = {valor!r}" for modelo, valor in escolhas.items()]
+    rodape = f"\ntentativas = {tentativas}\nselecao_sha256 = {selecao_sha256}\natributos_sha256 = {atributos_sha256}\n"
+    return f"{titulo}\n\n" + "\n".join(linhas) + rodape
 
 
 def mensagem_da_tag(C: float, selecao_sha256: str) -> str:

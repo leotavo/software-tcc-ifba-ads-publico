@@ -156,3 +156,27 @@ def test_distancia_a_50_tem_sinal():
     assert medida["ab_alta"] == 0.25
     assert medida["distancia_50_alta"] == -0.25  # abaixo do acaso fica negativa
     assert medida["distancia_50_baixa"] == 0.5
+
+
+@pytest.mark.rf("RF13")
+def test_quase_empate_escolhe_o_maior_mesmo_depois_na_grade():
+    # Painel 90, X* (A6 da crítica do pacote 8): o empate é por igualdade exata; 1e-12 a mais decide. O maior vem
+    # depois na ordem da grade, senão uma regra com tolerância passaria por acaso.
+    medias = pd.DataFrame({"C": GRADE, "ab": [0.5, 0.6, 0.6 + 1e-12]})
+    assert escolher(medias, "C", GRADE) == 1.0
+
+
+@pytest.mark.rf("RF14", "RF24")
+def test_media_dos_tipos_e_a_media_por_semente_e_nao_a_das_sementes_juntadas():
+    # Painel 90, X*: com linhas diferentes por semente, as duas contas divergem. Semente 0: alta 1,0, baixa 0,5 -> 0,75;
+    # semente 1: alta 0,0, baixa 1,0 -> 0,5; média por semente 0,625. Juntadas: alta (2/10 + 2/10) / 2 = 0,2, baixa
+    # (8/10 + 10/10) / 2 = 0,9 -> 0,55. No fluxo real as sementes têm as mesmas linhas e as duas coincidem.
+    partes = [
+        _bloco("alta", 2, 2, 2, 2).assign(semente=0),
+        _bloco("baixa", 2, 0, 2, 2).assign(semente=0),
+        _bloco("alta", 8, 0, 8, 0).assign(semente=1),
+        _bloco("baixa", 8, 8, 8, 8).assign(semente=1),
+    ]
+    previsoes = pd.concat(partes, ignore_index=True).assign(valor=3, janela="V2013")
+    tipos = media_dos_tipos(previsoes, "valor", "estado_200")
+    assert tipos.loc[0, "ab_media_tipos"] == pytest.approx(0.625)

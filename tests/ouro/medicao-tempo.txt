@@ -1,0 +1,32 @@
+# Medição de tempo (pacote 8)
+
+Início 2026-11-08T05:48:29-03:00; commit sem-registro; python=3.14.4;numpy=2.4.4;pandas=3.0.2;scikit-learn=1.8.0.
+Máquina: LEONARDO-JESUS; Windows-11-10.0.26200-SP0; processadores lógicos: 16.
+
+## (i) Treino da Random Forest por semente
+
+Linhas no treino: J00 7435 (reais, antes de 2015); J21 25642 (sorteadas de antes de 2015).
+
+| folha mínima | semente | J00 (s) | J21 (s) |
+|---|---|---|---|
+| 50 | 0 | 0.99 | 1.88 |
+| 50 | 1 | 0.68 | 2.27 |
+| 10 | 0 | 1.07 | 2.71 |
+| 10 | 1 | 0.92 | 2.42 |
+| 1 | 0 | 1.27 | 2.72 |
+| 1 | 1 | 1.39 | 2.95 |
+
+Uma configuração, 22 janelas e 10 sementes: limite (maior x 22 x 10) 10.8 min; estimativa (média das duas x 22 x 10) 6.5 min.
+
+## (ii) Microprova de reamostragem sobre contagens
+
+Datas do teste: 2729; blocos de 10; B0 = 1000.
+Um intervalo em B0: 26.1 ms; pico de memória 52.2 MiB.
+Ciclo completo (287 intervalos) em B = 100000: 12.5 min (pico de memória de um intervalo em B, sem dividir em lotes: 5.10 GiB).
+
+## Regra de orçamento (plano §2)
+
+Validações dos quatro modelos (medido): 1.1 min.
+22 janelas dos quatro modelos (limite: RF x 4/3): 14.4 min.
+Ciclo da Fase 3 em B = 100000: 12.5 min.
+Total estimado 0.47 h contra 186 h até 15/11: a regra não dispara (B de desenvolvimento = 1.000 e cache só se disparar).

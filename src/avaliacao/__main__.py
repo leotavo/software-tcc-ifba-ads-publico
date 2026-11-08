@@ -1,4 +1,4 @@
-"""Comando único: `python -m avaliacao --fase 1`.
+"""Comando único: `python -m avaliacao --fase 1` e `python -m avaliacao --fase 2 --ate-selecao`.
 
 Fase 1 (fatia R1, LREN3 x logística), nesta ordem: validações de 2013 e 2014 sem preço de 2015 em diante; escolha de
 C pela regra do RF13; 22 janelas de teste com o C escolhido; medida, tabela de uma linha e relatório.
@@ -7,6 +7,11 @@ C pela regra do RF13; 22 janelas de teste com o C escolhido; medida, tabela de u
 `selecao.csv`). A execução completa confere a *tag* anotada do manifesto no servidor antes de qualquer cálculo e, depois
 de refazer a escolha, para se o C ou o `selecao.csv` diferirem dos da mensagem: só então monta o painel inteiro.
 Cada execução grava uma pasta em `saidas/` e uma linha em `execucoes.tsv`.
+
+Fase 2 (pacote 8): validações de 2013 e 2014 dos quatro modelos no painel conjunto dos sete ativos, sem preço de 2015
+em diante; escolha de cada modelo pela regra do RF13, árvore e RF pela média das dez sementes; 12 tentativas contadas
+(RF30). Só `--ate-selecao` existe: as 22 janelas dos quatro modelos esperam a *tag* da seleção, cujo nome ainda não
+está no manifesto (decisão do autor), e as tabelas são do pacote 9.
 """
 
 import argparse
@@ -27,15 +32,19 @@ from avaliacao.execucao import (
     commit_limpo,
     conferir_tag_do_manifesto,
     ensaio_validacao,
+    ensaio_validacao_dos_modelos,
+    estabilidade_da_escolha,
     marcar_saltos,
     mensagem_da_tag,
+    mensagem_da_tag_dos_modelos,
     montar_painel,
     previsoes_de_teste,
     referencias_do_ajuste,
     registrar,
+    sha256_dos_atributos,
     versoes,
 )
-from avaliacao.medida import ab_das_validacoes, escolher, media_dos_tipos, medida_por_estado
+from avaliacao.medida import ab_das_validacoes, escolher, media_dos_tipos, medida_por_estado, selecionar_modelos
 from avaliacao.saidas import relatorio, sha256_dos_arquivos, tabela_medida
 
 TAG_MANIFESTO = manifesto.carregar()["estudo"]["tag"]  # ADR-0013, §6e, acréscimo (f); nome só no manifesto (A10)
@@ -167,12 +176,53 @@ def fase_1(ate_selecao: bool) -> None:
     print(f"AB alta {medida['ab_alta']:.4f}; AB baixa {medida['ab_baixa']:.4f}; d {medida['d']:+.4f}; em {pasta.name}")
 
 
+def fase_2(ate_selecao: bool) -> None:
+    """Seleção dos quatro modelos nas validações de 2013 e 2014, no painel conjunto (pacote 8)."""
+    if not ate_selecao:
+        raise SystemExit(
+            "a Fase 2 completa (22 janelas dos quatro modelos) espera a tag da seleção, sem nome no manifesto; "
+            "rode com --ate-selecao"
+        )
+    comando = "python -m avaliacao --fase 2 --ate-selecao"
+    commit = commit_limpo()
+    valores = manifesto.carregar()
+    inicio = datetime.now().astimezone()
+    pasta = SAIDAS / f"fase2-{inicio:%Y%m%dT%H%M%S}-{commit}"
+    pasta.mkdir(parents=True)
+    estado = colunas_estado(valores)[0]
+
+    validacao, aquecimento, contagem, painel = ensaio_validacao_dos_modelos(valores)
+    validacao.to_csv(pasta / "previsoes-validacao.csv", index=False, lineterminator="\n")
+    contagem.to_csv(pasta / "contagem-por-ativo.csv", index=False, lineterminator="\n")
+    selecao, por_semente = selecionar_modelos(validacao, valores, estado)
+    selecao.to_csv(pasta / "selecao.csv", index=False, lineterminator="\n")
+    por_semente.to_csv(pasta / "ab-validacao-por-semente.csv", index=False, lineterminator="\n")
+    selecao_sha256 = hashlib.sha256((pasta / "selecao.csv").read_bytes()).hexdigest()
+    escolhas = dict(selecao.loc[selecao["escolhida"], ["modelo", "valor"]].itertuples(index=False))
+    estabilidade = estabilidade_da_escolha(painel, valores, "hist_gradient_boosting")  # crítica do pacote 8, A1
+    estabilidade.to_csv(pasta / "estabilidade-gb.csv", index=False, lineterminator="\n")
+    tentativas = selecao.attrs["tentativas"]
+    (pasta / "mensagem-tag.txt").write_text(
+        mensagem_da_tag_dos_modelos(escolhas, selecao_sha256, sha256_dos_atributos(painel, valores), tentativas),
+        "utf-8",
+        newline="\n",
+    )
+    (pasta / "SHA256SUMS").write_text(sha256_dos_arquivos(pasta), "utf-8", newline="\n")
+    refs = {k: validacao[k].iloc[0] for k in ("eventos_sha256", "proventos_sha256")}
+    _registrar(inicio, commit, comando, pasta, aquecimento, len(validacao), refs)
+    vitorias = estabilidade["escolhida"].value_counts().to_dict()
+    print(f"{tentativas} tentativas; escolhas: {escolhas}; GB sob perturbação de 1e-14: {vitorias}; em {pasta.name}")
+
+
 def main(argumentos: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m avaliacao", description="Avaliação do TCC (comando único).")
-    parser.add_argument("--fase", type=int, choices=[1], required=True, help="fases 2 e 3 entram nos pacotes 6 a 15")
-    parser.add_argument("--ate-selecao", action="store_true", help="para depois da escolha de C, sem ler 2015+")
+    parser.add_argument("--fase", type=int, choices=[1, 2], required=True, help="a fase 3 entra nos pacotes 10 a 15")
+    parser.add_argument("--ate-selecao", action="store_true", help="para depois da escolha, sem ler 2015+")
     argumentos_lidos = parser.parse_args(argumentos)
-    fase_1(argumentos_lidos.ate_selecao)
+    if argumentos_lidos.fase == 1:
+        fase_1(argumentos_lidos.ate_selecao)
+    else:
+        fase_2(argumentos_lidos.ate_selecao)
 
 
 if __name__ == "__main__":
