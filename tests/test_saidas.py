@@ -68,6 +68,7 @@ def test_relatorio_traz_commit_tag_tempo_maquina_tentativas_e_o_que_ficou_de_for
         "ativos": "LREN3",
         "janelas": 22,
         "linhas_teste": 180,
+        "saltos_marcados": 2,
         "medida": MEDIDA,
         "aquecimento": {"V2013": {"treino": 34, "avaliacao": 0}},
         "fora": ["seis ativos"],
@@ -87,5 +88,6 @@ def test_relatorio_traz_commit_tag_tempo_maquina_tentativas_e_o_que_ficou_de_for
         "seis ativos",
         "sobreposição dos rótulos",
         "d = -0.0300",
+        "Dias marcados em `saltos-marcados.csv`: 2",
     ]:
         assert trecho in texto

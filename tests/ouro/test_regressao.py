@@ -1,4 +1,4 @@
-"""Regressão do grupo 1 (R-1, R-2, R-3, R-7): números do texto contra as saídas gravadas de 28/09 e 02/10.
+"""Regressão do grupo 1 (R-1, R-2, R-3, R-7, R-8, R-9): números do texto contra as saídas gravadas de 28/09 e 02/10.
 
 O painel vem do leitor do produto (`dados.py`) e o estado do dia vem de `estado.py` (pacote 3). O oráculo é a função
 `estados` da cópia fixada do script de 28/09; um teste compara as duas data a data. O BOVA11 não tem evento no período
@@ -6,10 +6,15 @@ O painel vem do leitor do produto (`dados.py`) e o estado do dia vem de `estado.
 Fase 2.
 """
 
+import contextlib
+import io
+
 import pandas as pd
 import pytest
+from conftest import ler_original
 
 from avaliacao import manifesto
+from avaliacao.atributos import calcular
 from avaliacao.dados import conferir
 from avaliacao.estado import ALTA, estado_do_dia
 
@@ -111,3 +116,45 @@ def test_r3_teste_de_araujo_todo_em_alta(estado):
     semestre = _dias(estado, "20180701", "20181231")
     assert len(semestre) == 122
     assert round(100 * semestre.count(False) / len(semestre), 1) == 44.3
+
+
+@pytest.mark.rf("RF08")
+def test_r8_semestres_pela_copia_de_28_09_sobre_o_estado_do_produto(estado, original_28_09):
+    # Crítica do resto do pacote 6, B6: a conta é a da cópia fixada (`conta_regime`), rodada sobre o estado do produto,
+    # e a saída é comparada texto a texto com a de 28/09, linhas 9 a 83: as três janelas (2015, 2016 e 2017), com
+    # totais, sequências, semestres com maioria de baixa e a fração de baixa e as trocas de cada semestre.
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        for inicio in ["20150101", "20160101", "20170101"]:
+            original_28_09.conta_regime(estado, inicio, "20251231")
+    assert buffer.getvalue().splitlines() == ler_original("conta_regime_e_alvo.saida.txt").splitlines()[8:83]
+
+
+@pytest.mark.rf("RF08")
+def test_r8_lista_do_texto_e_a_da_janela_de_2017(estado, original_28_09):
+    # Texto M:88-92 ("depois de 2017 ... entre 2020 e 2023"); saída de 28/09, linha 64. Começando de 2016 a 2019 a lista
+    # é a mesma (os semestres desses anos têm no máximo 44,3% de baixa); a de 2015 tem mais dois.
+    def lista(inicio):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            original_28_09.conta_regime(estado, inicio, "20251231")
+        (linha,) = [x for x in buffer.getvalue().splitlines() if "maioria baixa" in x]
+        return linha.split("maioria baixa: ")[1]
+
+    assert lista("20170101") == "4 ['2020H1', '2021H2', '2022H1', '2023H1']"
+    assert lista("20150101") == "6 ['2015H1', '2015H2', '2020H1', '2021H2', '2022H1', '2023H1']"
+
+
+@pytest.mark.rf("RF07", "RF10")
+def test_r9_abev3_tem_menos_pregoes_em_2013_que_o_aquecimento(painel_bruto, valores):
+    # Texto D:61 e D:129-130 (crítica M-7): a contagem não existia; este teste a publica ao lado do aquecimento.
+    # 32 pregões de 11/11 a 30/12/2013 contra 34 de aquecimento: a ABEV3 não tem atributo algum em 2013, e a validação
+    # de 2013 fica sem ela por consequência da contagem, não por regra.
+    abev3 = painel_bruto[painel_bruto["ativo"] == "ABEV3"].reset_index(drop=True)
+    em_2013 = abev3["data"].dt.year == 2013
+    aquecimento = valores["atributos"]["aquecimento_pregoes"]
+    assert int(em_2013.sum()) == 32
+    assert aquecimento == 34
+    marcados = calcular(abev3, valores["atributos"])["aquecimento"]
+    assert marcados[em_2013].all()
+    assert abev3.loc[~marcados, "data"].iloc[0] == pd.Timestamp("2014-01-06")
