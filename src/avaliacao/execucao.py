@@ -1,7 +1,8 @@
-"""Peças da execução da fatia R1 (comando: `python -m avaliacao`): painel da LREN3 ajustada, previsões no esquema
-do RF11 e registro em `execucoes.tsv` (G2).
+"""Peças da execução (comando: `python -m avaliacao`): painel ajustado, previsões no esquema do RF11 e registro em
+`execucoes.tsv` (G2).
 
-A primeira rodada é o ensaio nas validações de 2013 e 2014. A série é cortada antes de 2015 antes do ajuste por
+O painel é o da LREN3 na fatia R1 e o conjunto dos sete ativos na Fase 2 (pacote 7). A primeira rodada é o ensaio nas
+validações de 2013 e 2014. A série é cortada antes de 2015 antes do ajuste por
 eventos, do rótulo, dos atributos e do estado: nenhum número do ensaio é calculado com preço do período de teste.
 """
 
@@ -67,19 +68,50 @@ def referencias_do_ajuste(valores: dict) -> dict[str, str]:
     }
 
 
-def montar_painel(valores: dict, ate: pd.Timestamp | None = None) -> pd.DataFrame:
-    """Painel da LREN3: preços ajustados, fim do rótulo, rótulo, atributos e os três estados do BOVA11.
+def _serie_ajustada(bruto: pd.DataFrame, ativo: str, valores: dict) -> pd.DataFrame:
+    """Série de um ativo ajustada por proventos e eventos de capital; a referência do estado entra bruta.
+
+    Para a execução se algum evento de capital do ativo ainda não foi conferido (RF03). O BOVA11 não tem evento de
+    capital no período (regressão, saída de 28/09) e não é ação de emissora: não tem linha em `eventos.csv` nem na
+    coleta de proventos. Se passar a ter, a execução para, em vez de ignorar o que chegou.
+    """
+    caminho_capital = manifesto.RAIZ / valores["eventos"]["capital"]
+    caminho_proventos = manifesto.pasta_dados(valores) / valores["dados"]["proventos"]
+    capital = ler_capital(caminho_capital, ativo, valores["eventos"]["cisao"])
+    serie = bruto[bruto["ativo"] == ativo].reset_index(drop=True)
+    if ativo == valores["ativos"]["referencia_estado"]:
+        coleta = pd.read_csv(caminho_proventos, dtype=str, usecols=["ticker"])
+        if not capital.empty or (coleta["ticker"] == ativo).any():
+            raise RuntimeError(f"{ativo} entra sem ajuste, mas tem evento ou provento nos arquivos de ajuste")
+        return serie[COLUNAS_AJUSTADAS]
+    if not pendentes(capital).empty:
+        datas = pendentes(capital)["data_com"].dt.date.tolist()
+        raise RuntimeError(f"eventos de capital não conferidos em {ativo}: {datas}")
+    proventos = ler_proventos(caminho_proventos, ativo, valores["eventos"])
+    return ajustar(serie, fatores(serie, proventos, capital))
+
+
+def montar_painel(valores: dict, ate: pd.Timestamp | None = None, ativos: list[str] | None = None) -> pd.DataFrame:
+    """Painel dos `ativos` (a LREN3, se nenhum): preços ajustados, fim do rótulo, rótulo, atributos e os três estados.
+
+    Com os sete códigos de `[ativos] codigos`, é o painel conjunto da Fase 2 (pacote 7): as séries ficam empilhadas na
+    ordem pedida, e rótulo, atributos e aquecimento são calculados na série de cada ativo, contando os pregões dele (a
+    ABEV3 começa em 11/11/2013). O estado do dia vem do BOVA11 bruto, por data, para todos os ativos.
 
     Para a execução se os dados diferem do manifesto, se o T0 falha ou se algum evento de capital ainda não foi
-    conferido (RF03). Com `ate`, as duas séries são cortadas antes dessa data, antes do ajuste: os eventos e proventos
-    de `ate` em diante não entram, e nenhum cálculo usa preço desse período. O BOVA11 entra sem ajuste: não tem evento
-    de capital no período (regressão, saída de 28/09).
+    conferido (RF03). Com `ate`, as séries são cortadas antes dessa data, antes do ajuste: os eventos e proventos
+    de `ate` em diante não entram, e nenhum cálculo usa preço desse período.
     """
+    codigos = list(ativos) if ativos is not None else [ATIVO]
+    if not codigos or len(set(codigos)) != len(codigos) or not set(codigos) <= set(valores["ativos"]["codigos"]):
+        raise ValueError(f"ativos vazios, repetidos ou fora do manifesto: {codigos}")
     manifesto.conferir_dados(valores)
-    ativos = valores["ativos"]
-    referencia = ativos["referencia_estado"]
+    referencia = valores["ativos"]["referencia_estado"]
     bruto = ler_zips(
-        manifesto.arquivos_cotahist(valores), [ATIVO, referencia], ativos["mercado"], valores["dados"]["codificacao"]
+        manifesto.arquivos_cotahist(valores),
+        list(dict.fromkeys([*codigos, referencia])),
+        valores["ativos"]["mercado"],
+        valores["dados"]["codificacao"],
     )
     conferir(bruto)
     if ate is not None:
@@ -89,12 +121,7 @@ def montar_painel(valores: dict, ate: pd.Timestamp | None = None) -> pd.DataFram
         manifesto.RAIZ / valores["eventos"]["capital"],
         valores["eventos"],
     )
-    capital = ler_capital(manifesto.RAIZ / valores["eventos"]["capital"], ATIVO, valores["eventos"]["cisao"])
-    if not pendentes(capital).empty:
-        raise RuntimeError(f"eventos de capital não conferidos: {pendentes(capital)['data_com'].dt.date.tolist()}")
-    proventos = ler_proventos(manifesto.pasta_dados(valores) / valores["dados"]["proventos"], ATIVO, valores["eventos"])
-    serie = bruto[bruto["ativo"] == ATIVO].reset_index(drop=True)
-    painel = ajustar(serie, fatores(serie, proventos, capital))
+    painel = pd.concat([_serie_ajustada(bruto, ativo, valores) for ativo in codigos], ignore_index=True)
     ref = bruto[bruto["ativo"] == referencia].reset_index(drop=True)
 
     alvo = valores["alvo"]
@@ -113,6 +140,11 @@ def marcar_saltos(painel: pd.DataFrame, valores: dict) -> pd.DataFrame:
     manifesto. O BOVA11 entra bruto e sem evento de capital, como em `montar_painel`. Só alarme: a lista vai para
     `saltos-marcados.csv` da execução e a contagem, para o relatório; o dia marcado é conferido à mão.
     """
+    if set(painel["ativo"]) != {ATIVO}:  # crítica do pacote 7, A5: o painel conjunto empilharia séries de ativos
+        raise ValueError(
+            f"marcar_saltos só aceita o painel da {ATIVO} até a Fase 2 ligar o comando; "
+            f"veio {sorted(set(painel['ativo']))}"
+        )
     ev = valores["eventos"]
     ativos = valores["ativos"]
     referencia = ativos["referencia_estado"]
@@ -130,26 +162,68 @@ def marcar_saltos(painel: pd.DataFrame, valores: dict) -> pd.DataFrame:
     return pd.concat(partes, ignore_index=True)
 
 
+def limite_do_corte(janela: str, corte: tuple[pd.Timestamp, pd.Timestamp], valores: dict) -> pd.Timestamp | None:
+    """Limite de fim de rótulo do corte, tirado do próprio corte e do manifesto (pacote 7, Codex §12; crítica, A1).
+
+    Corte que termina antes de `[periodos] teste_inicio` é validação e recebe esse limite, para a seleção não ler preço
+    do teste; corte que começa nele ou depois é janela de teste e não tem limite. O nome tem de bater com o corte:
+    `V{ano}` só num corte de 1º de janeiro a 31 de dezembro de um ano de `[periodos] validacao`; `J{nn}` só num corte do
+    teste. Corte que atravessa o início do teste, ou nome que não bate, para a execução: quem chama não escolhe o
+    limite.
+    """
+    teste_inicio = pd.Timestamp(f"{valores['periodos']['teste_inicio']}-01-01")
+    inicio, fim = corte
+    if fim < teste_inicio:
+        validacao = re.fullmatch(r"V(\d{4})", janela)
+        anos = valores["periodos"]["validacao"]
+        ano = int(validacao[1]) if validacao else None
+        if ano not in anos or [(inicio, fim)] != origens_de_validacao([ano]):
+            raise ValueError(f"corte de validação {inicio.date()}–{fim.date()} com nome {janela!r}")
+        return teste_inicio
+    if inicio >= teste_inicio:
+        if not re.fullmatch(r"J\d{2}", janela):
+            raise ValueError(f"corte de teste {inicio.date()}–{fim.date()} com nome {janela!r}")
+        return None
+    raise ValueError(f"corte {inicio.date()}–{fim.date()} atravessa o início do teste ({teste_inicio.date()})")
+
+
 def prever_corte(
     painel: pd.DataFrame,
     corte: tuple[pd.Timestamp, pd.Timestamp],
-    limite: pd.Timestamp | None,
     janela: str,
     C: float,
     valores: dict,
     referencias: dict[str, str],
+    contagem: list[dict] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, int]]:
     """Previsões de um corte no esquema do RF11 e as linhas de aquecimento que ficaram fora, no treino e na avaliação.
 
-    A partição corta por data e purga; `linhas_elegiveis` decide o que entra, no treino (dentro de `treinar_janela`)
-    e na avaliação (aqui).
+    A partição corta por data e purga, com o limite de rótulo que `limite_do_corte` tira do corte e do manifesto;
+    `linhas_elegiveis` decide o que entra, no treino (dentro de `treinar_janela`) e na avaliação (aqui). Com
+    `contagem`, acrescenta a ela uma linha por ativo do painel: linhas no *fit*, linhas avaliadas e aquecimento fora
+    (RF12; crítica do pacote 7, A3).
     """
     atributos = colunas(valores["atributos"])
-    treino, avaliacao = particionar(painel, *corte, limite_rotulo=limite)
-    modelo, _ = treinar_janela(painel, treino, corte[0], C, valores, atributos)
+    treino, avaliacao = particionar(painel, *corte, limite_rotulo=limite_do_corte(janela, corte, valores))
+    modelo, no_fit = treinar_janela(painel, treino, corte[0], C, valores, atributos)
     aquecimento = painel["aquecimento"].astype(bool)
     fora = {"treino": int(aquecimento.loc[treino].sum()), "avaliacao": int(aquecimento.loc[avaliacao].sum())}
-    avaliacao = avaliacao[linhas_elegiveis(painel.loc[avaliacao]).to_numpy()]
+    elegiveis = avaliacao[linhas_elegiveis(painel.loc[avaliacao]).to_numpy()]
+    if contagem is not None:
+        ativo = painel["ativo"]
+        for codigo in ativo.unique():
+            contagem.append(
+                {
+                    "janela": janela,
+                    "C": C,
+                    "ativo": codigo,
+                    "fit": int((ativo.loc[no_fit] == codigo).sum()),
+                    "avaliadas": int((ativo.loc[elegiveis] == codigo).sum()),
+                    "aquecimento_treino": int((aquecimento.loc[treino] & (ativo.loc[treino] == codigo)).sum()),
+                    "aquecimento_avaliacao": int((aquecimento.loc[avaliacao] & (ativo.loc[avaliacao] == codigo)).sum()),
+                }
+            )
+    avaliacao = elegiveis
     escore, previsao = prever(modelo, painel.loc[avaliacao, atributos], valores["treino"]["limiar_decisao"])
     linhas = painel.loc[avaliacao]
     previsoes = pd.DataFrame(
@@ -170,21 +244,34 @@ def prever_corte(
     return previsoes, fora
 
 
-def ensaio_validacao(valores: dict) -> tuple[pd.DataFrame, dict[str, dict[str, int]]]:
-    """Previsões das três tentativas da logística nas validações de 2013 e 2014, sem preço de 2015 em diante.
+def validacoes(painel: pd.DataFrame, valores: dict) -> tuple[pd.DataFrame, dict[str, dict[str, int]], pd.DataFrame]:
+    """Previsões das três tentativas da logística nas validações de 2013 e 2014 de um painel.
 
-    Devolve também, por validação, as linhas de aquecimento que ficaram fora do treino e da avaliação (RF12).
+    Devolve também, por validação, as linhas de aquecimento que ficaram fora do treino e da avaliação (RF12), e a
+    contagem por ativo, validação e tentativa (`prever_corte`): é a prova, na execução, de que a ABEV3 fica fora da
+    validação de 2013 e do *fit* da de 2014 (crítica do pacote 7, A3).
     """
-    teste_inicio = pd.Timestamp(f"{valores['periodos']['teste_inicio']}-01-01")
-    painel = montar_painel(valores, ate=teste_inicio)
     referencias = referencias_do_ajuste(valores)
-    partes, aquecimento = [], {}
+    partes, aquecimento, contagem = [], {}, []
     for C in valores["grade"]["logistica"]["C"]:
         for corte in origens_de_validacao(valores["periodos"]["validacao"]):
             janela = f"V{corte[0].year}"
-            previsoes, aquecimento[janela] = prever_corte(painel, corte, teste_inicio, janela, C, valores, referencias)
+            previsoes, aquecimento[janela] = prever_corte(painel, corte, janela, C, valores, referencias, contagem)
             partes.append(previsoes)
-    return pd.concat(partes, ignore_index=True), aquecimento
+    return pd.concat(partes, ignore_index=True), aquecimento, pd.DataFrame(contagem)
+
+
+def ensaio_validacao(
+    valores: dict, ativos: list[str] | None = None
+) -> tuple[pd.DataFrame, dict[str, dict[str, int]], pd.DataFrame]:
+    """Validações de 2013 e 2014 sem preço de 2015 em diante: o painel é cortado antes do ajuste.
+
+    Sem `ativos`, é o ensaio da fatia R1 (LREN3). Com os sete códigos do manifesto, é o painel conjunto da Fase 2
+    (pacote 7): um modelo por tentativa, treinado com todos os ativos juntos. A ABEV3 fica fora da validação de 2013
+    e do treino da de 2014 sem regra própria: seus 32 pregões de 2013 são todos de aquecimento (R-9).
+    """
+    teste_inicio = pd.Timestamp(f"{valores['periodos']['teste_inicio']}-01-01")
+    return validacoes(montar_painel(valores, ate=teste_inicio, ativos=ativos), valores)
 
 
 def previsoes_de_teste(
@@ -199,7 +286,7 @@ def previsoes_de_teste(
     partes, aquecimento = [], {}
     for indice, corte in enumerate(cortes):
         janela = f"J{indice:02d}"
-        previsoes, aquecimento[janela] = prever_corte(painel, corte, None, janela, C, valores, referencias)
+        previsoes, aquecimento[janela] = prever_corte(painel, corte, janela, C, valores, referencias)
         partes.append(previsoes)
     return pd.concat(partes, ignore_index=True), aquecimento
 

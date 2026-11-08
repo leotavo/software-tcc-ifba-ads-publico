@@ -87,7 +87,7 @@ def test_t2_cinco_pregoes_antes_do_teste_fora_do_treino(painel):
 @pytest.mark.rf("RF09", "RF12")
 def test_treino_vazio_para_a_execucao(painel):
     with pytest.raises(ValueError, match="treino vazio"):
-        particionar(painel, painel["data"].min(), pd.Timestamp("2012-06-30"))
+        particionar(painel, painel["data"].min(), pd.Timestamp("2012-06-30"), limite_rotulo=None)
 
 
 @pytest.mark.rf("RF09")
@@ -96,3 +96,13 @@ def test_treino_contaminado_para_a_execucao(painel):
     contaminado = painel.index[painel["data"] < inicio]  # sem purga
     with pytest.raises(RuntimeError, match="vazamento"):
         conferir_sem_vazamento(painel, contaminado, inicio)
+
+
+@pytest.mark.rf("RF10")
+def test_pacote_7_chamada_sem_limite_de_rotulo_e_erro(painel):
+    # Codex §12: o limite é obrigatório e nomeado; esquecê-lo numa validação não pode virar "sem limite".
+    inicio, fim = origens_de_validacao([2014])[0]
+    with pytest.raises(TypeError, match="limite_rotulo"):
+        particionar(painel, inicio, fim)
+    with pytest.raises(TypeError):
+        particionar(painel, inicio, fim, TESTE_INICIO)  # posicional também é erro

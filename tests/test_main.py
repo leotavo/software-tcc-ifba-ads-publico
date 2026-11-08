@@ -28,7 +28,8 @@ def espioes(tmp_path, monkeypatch):
     def ensaio(valores):
         chamadas.append("ensaio")
         validacao = _discriminante().assign(eventos_sha256="e" * 64, proventos_sha256="p" * 64)
-        return validacao, {"V2013": {"treino": 34, "avaliacao": 0}, "V2014": {"treino": 34, "avaliacao": 0}}
+        aquecimento = {"V2013": {"treino": 34, "avaliacao": 0}, "V2014": {"treino": 34, "avaliacao": 0}}
+        return validacao, aquecimento, pd.DataFrame()
 
     def painel(valores, ate=None):
         chamadas.append(("painel", ate))

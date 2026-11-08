@@ -65,11 +65,10 @@ def test_duas_execucoes_dao_as_mesmas_previsoes(valores, previsoes):
 def test_t8_preco_de_2015_em_diante_nao_muda_o_ensaio(valores, previsoes):
     # O ensaio corta a série antes do ajuste. Com o painel inteiro (ajuste com os eventos até 2025) e só o limite de
     # rótulo, as previsões são as mesmas: o ajuste é razão de preços e o fator se cancela (T6).
-    teste_inicio = pd.Timestamp(f"{valores['periodos']['teste_inicio']}-01-01")
     completo = montar_painel(valores)
     referencias = referencias_do_ajuste(valores)
     partes = [
-        prever_corte(completo, corte, teste_inicio, f"V{corte[0].year}", C, valores, referencias)[0]
+        prever_corte(completo, corte, f"V{corte[0].year}", C, valores, referencias)[0]
         for C in valores["grade"]["logistica"]["C"]
         for corte in origens_de_validacao(valores["periodos"]["validacao"])
     ]

@@ -22,13 +22,16 @@ def particionar(
     painel: pd.DataFrame,
     inicio: pd.Timestamp,
     fim: pd.Timestamp,
-    limite_rotulo: pd.Timestamp | None = None,
+    *,
+    limite_rotulo: pd.Timestamp | None,
 ) -> tuple[pd.Index, pd.Index]:
     """Índices de treino e de avaliação de um corte, só por data e purga.
 
     Treino: dias antes de `inicio` cujo fim de rótulo também vem antes de `inicio` (purga); dia sem fim de rótulo
     nunca passa nessa comparação. Avaliação: dias entre `inicio` e `fim`; na validação, só os de fim de rótulo antes
-    de `limite_rotulo`, para a seleção não ler preços do período de teste. Que linhas entram de fato no treino e na
+    de `limite_rotulo`, para a seleção não ler preços do período de teste. `limite_rotulo` é obrigatório e nomeado
+    (pacote 7, Codex §12): chamada sem ele é erro; `None` só nas janelas de teste, e quem decide o valor é o
+    orquestrador (`execucao.limite_do_corte`), com o do manifesto. Que linhas entram de fato no treino e na
     avaliação é decisão de `modelos.linhas_elegiveis`, a única regra de elegibilidade. Treino vazio para a execução:
     é erro de dados ou de corte, e um modelo sem treino não tem previsão a dar.
     """

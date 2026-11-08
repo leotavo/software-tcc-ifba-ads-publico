@@ -15,6 +15,7 @@ from avaliacao.execucao import (
     commit_limpo,
     conferir_tag_do_manifesto,
     ler_mensagem_da_tag,
+    limite_do_corte,
     mensagem_da_tag,
     prever_corte,
     previsoes_de_teste,
@@ -92,13 +93,101 @@ def _painel_sintetico() -> pd.DataFrame:
 def test_g_so_linhas_elegiveis_chegam_ao_treino_e_a_avaliacao():
     painel = _painel_sintetico()
     corte = (pd.Timestamp("2013-01-01"), pd.Timestamp("2013-12-31"))
-    previsoes, fora = prever_corte(painel, corte, None, "V2013", 1.0, VALORES, {"eventos_sha256": "x"})
+    previsoes, fora = prever_corte(painel, corte, "V2013", 1.0, VALORES, {"eventos_sha256": "x"})
     datas = set(previsoes["data"])
     em_2013 = painel[painel["data"].dt.year == 2013]
     plantados = em_2013[em_2013["aquecimento"] | em_2013["rotulo"].isna()]["data"].dt.strftime("%Y-%m-%d")
     assert datas.isdisjoint(plantados)
-    assert len(previsoes) == (em_2013["rotulo"].notna() & ~em_2013["aquecimento"]).sum()
+    # Os cinco últimos dias da série sintética não têm fim de rótulo; a V2013 tem limite (pacote 7) e os deixa fora.
+    elegiveis = em_2013["rotulo"].notna() & ~em_2013["aquecimento"] & em_2013["fim_rotulo"].notna()
+    assert len(previsoes) == elegiveis.sum()
     assert fora == {"treino": 10, "avaliacao": 7}
+
+
+@pytest.mark.rf("RF10")
+def _corte(inicio: str, fim: str) -> tuple[pd.Timestamp, pd.Timestamp]:
+    return pd.Timestamp(inicio), pd.Timestamp(fim)
+
+
+@pytest.mark.rf("RF10")
+def test_pacote_7_limite_de_rotulo_vem_do_corte_e_do_manifesto():
+    inicio_teste = pd.Timestamp(f"{VALORES['periodos']['teste_inicio']}-01-01")
+    v2013, v2014 = _corte("2013-01-01", "2013-12-31"), _corte("2014-01-01", "2014-12-31")
+    j00, j21 = _corte("2015-01-01", "2015-06-30"), _corte("2025-07-01", "2025-12-31")
+    assert limite_do_corte("V2013", v2013, VALORES) == inicio_teste
+    assert limite_do_corte("V2014", v2014, VALORES) == inicio_teste
+    assert limite_do_corte("J00", j00, VALORES) is None
+    assert limite_do_corte("J21", j21, VALORES) is None
+    outro = {**VALORES, "periodos": {**VALORES["periodos"], "teste_inicio": 2017}}
+    assert limite_do_corte("V2014", v2014, outro) == pd.Timestamp("2017-01-01")  # do manifesto, não fixo no código
+
+
+@pytest.mark.rf("RF10")
+def test_a1_nome_que_nao_bate_com_o_corte_para_a_execucao():
+    # Crítica do pacote 7, A1: o corte de 2014 chamado "J05" lia 35 ativo-dias com rótulo de 2015, sem erro.
+    v2014 = _corte("2014-01-01", "2014-12-31")
+    casos = [
+        ("J05", v2014),  # validação com nome de teste
+        ("V2013", v2014),  # ano do nome diferente do corte
+        ("V2012", _corte("2012-01-01", "2012-12-31")),  # ano fora de [periodos] validacao
+        ("V2014", _corte("2014-01-01", "2014-06-30")),  # não é o ano inteiro
+        ("V2015", _corte("2015-01-01", "2015-06-30")),  # corte do teste com nome de validação
+        ("V2099", v2014),
+        ("teste", v2014),
+        ("J00", _corte("2014-07-01", "2015-06-30")),  # atravessa o início do teste
+    ]
+    for nome, corte in casos:
+        with pytest.raises(ValueError):
+            limite_do_corte(nome, corte, VALORES)
+    painel = _painel_sintetico()
+    with pytest.raises(ValueError, match="nome 'J05'"):
+        prever_corte(painel, _corte("2013-01-01", "2013-12-31"), "J05", 1.0, VALORES, {"eventos_sha256": "x"})
+
+
+@pytest.mark.rf("RF10")
+def test_pacote_7_validacao_nao_avalia_dia_com_rotulo_no_teste():
+    # Fim de rótulo de dezembro de 2013 empurrado para 2015: a V2013 deixa esses dias fora, porque o limite sai do corte
+    # e do manifesto, e não de quem chama.
+    painel = _painel_sintetico()
+    painel.loc[painel["data"] >= "2013-12-20", "fim_rotulo"] = pd.Timestamp("2015-01-02")
+    previsoes, _ = prever_corte(
+        painel, _corte("2013-01-01", "2013-12-31"), "V2013", 1.0, VALORES, {"eventos_sha256": "x"}
+    )
+    assert previsoes["data"].max() < "2013-12-20"
+
+
+@pytest.mark.rf("RF12")
+def test_a3_contagem_por_ativo_no_fit_e_na_avaliacao():
+    painel = _painel_sintetico()
+    contagem = []
+    corte = _corte("2013-01-01", "2013-12-31")
+    previsoes, fora = prever_corte(painel, corte, "V2013", 1.0, VALORES, {"eventos_sha256": "x"}, contagem)
+    assert contagem == [
+        {
+            "janela": "V2013",
+            "C": 1.0,
+            "ativo": "ABEV3",
+            "fit": contagem[0]["fit"],
+            "avaliadas": len(previsoes),
+            "aquecimento_treino": fora["treino"],
+            "aquecimento_avaliacao": fora["avaliacao"],
+        }
+    ]
+    em_2012 = painel[painel["data"].dt.year == 2012]
+    assert (
+        contagem[0]["fit"]
+        == (em_2012["rotulo"].notna() & ~em_2012["aquecimento"] & (em_2012["fim_rotulo"] < "2013")).sum()
+    )
+
+
+@pytest.mark.rf("RF05")
+def test_a5_marcar_saltos_recusa_painel_conjunto():
+    from avaliacao.execucao import marcar_saltos
+
+    for ativos in (["LREN3", "ABEV3"], ["LREN3", "BOVA11"], ["ABEV3"]):
+        painel = pd.DataFrame({"ativo": ativos, "data": pd.Timestamp("2014-01-02")})
+        with pytest.raises(ValueError, match="só aceita o painel da LREN3"):
+            marcar_saltos(painel, VALORES)
 
 
 def _repo_com_remoto(tmp_path):
@@ -180,3 +269,40 @@ def test_22_janelas_com_treino_crescente_e_a_mesma_configuracao():
     assert previsoes["data"].is_unique  # cada dia de teste em uma janela só
     elegiveis = painel[(painel["data"] >= "2015-01-01") & painel["rotulo"].notna()]
     assert len(previsoes) == len(elegiveis)  # os cinco últimos dias, sem rótulo, ficam fora
+
+
+@pytest.mark.rf("RF10")
+def test_a4_montar_painel_recusa_ativos_repetidos_vazios_ou_fora_do_manifesto():
+    from avaliacao.execucao import montar_painel
+
+    for ativos in (["LREN3", "LREN3"], ["XXXX3"], []):
+        with pytest.raises(ValueError, match="fora do manifesto"):
+            montar_painel(VALORES, ativos=ativos)  # para antes de abrir dados/
+
+
+def _arquivos_de_ajuste(tmp_path, linha_capital: str = "", linha_provento: str = ""):
+    capital = tmp_path / "eventos.csv"
+    capital.write_text(
+        "ativo,tipo,data_com,data_ex,acoes_antes,acoes_depois,fonte,documento,conferido\n" + linha_capital, "utf-8"
+    )
+    (tmp_path / "proventos.csv").write_text("ticker,typeStock\nLREN3,ON\n" + linha_provento, "utf-8")
+    eventos = {**VALORES["eventos"], "capital": str(capital)}
+    dados = {**VALORES["dados"], "pasta": str(tmp_path), "proventos": "proventos.csv"}
+    return {**VALORES, "eventos": eventos, "dados": dados}
+
+
+@pytest.mark.rf("RF02", "RF08")
+def test_a4_bova11_com_evento_ou_provento_para_a_execucao(tmp_path):
+    from avaliacao.execucao import _serie_ajustada
+
+    bruto = pd.DataFrame(
+        {"ativo": "BOVA11", "data": pd.bdate_range("2014-01-02", periods=3), "abertura": 1.0, "fechamento": 1.0}
+    )
+    limpo = _arquivos_de_ajuste(tmp_path)
+    assert list(_serie_ajustada(bruto, "BOVA11", limpo)["fechamento"]) == [1.0, 1.0, 1.0]
+    com_evento = _arquivos_de_ajuste(tmp_path, linha_capital="BOVA11,desdobramento,02/01/2014,03/01/2014,1,2,f,d,sim\n")
+    with pytest.raises(RuntimeError, match="entra sem ajuste"):
+        _serie_ajustada(bruto, "BOVA11", com_evento)
+    com_provento = _arquivos_de_ajuste(tmp_path, linha_provento="BOVA11,UNT\n")
+    with pytest.raises(RuntimeError, match="entra sem ajuste"):
+        _serie_ajustada(bruto, "BOVA11", com_provento)

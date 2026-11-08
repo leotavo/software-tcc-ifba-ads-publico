@@ -95,7 +95,7 @@ def fase_1(ate_selecao: bool) -> None:
     teste_inicio = pd.Timestamp(f"{periodos['teste_inicio']}-01-01")
     grade = valores["grade"]["logistica"]["C"]
 
-    validacao, aquecimento = ensaio_validacao(valores)
+    validacao, aquecimento, _ = ensaio_validacao(valores)  # contagem por ativo: Fase 2 (pacote 9)
     validacao.to_csv(pasta / "previsoes-validacao.csv", index=False, lineterminator="\n")
     medias = ab_das_validacoes(validacao, "C", teste_inicio, periodos["validacao"])
     C = escolher(medias, "C", grade)
