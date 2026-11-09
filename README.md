@@ -242,7 +242,7 @@ com a AUC dos modelos (RF40).
 **Medição de tempo e persistência** (fora do produto): `python tests/ouro/medicao_tempo.py --registrar` grava
 `tests/ouro/medicao-tempo.txt` e `tests/ouro/persistencia-acertos.txt`, e uma linha em `execucoes.tsv`.
 
-## Comando da Fase 3 (pacotes 10 e 11): os 12 intervalos por blocos de datas e o desfecho
+## Comando da Fase 3 (pacotes 10 a 12): os 12 intervalos por blocos de datas, o teste de estabilidade e o desfecho
 
 ```bash
 python -m avaliacao --fase 3 --medida saidas/fase2-<início>-<commit>
@@ -252,7 +252,8 @@ A Fase 3 não treina: parte da etapa A registrada da Fase 2, com as mesmas guard
 limpo, *tag*, pasta conferida contra `execucoes.tsv`), e grava em `saidas/fase3-medida-<início>-<commit>/` tudo o que a
 etapa B da Fase 2 grava, mais `intervalos.csv` (RF19: 4 modelos × AB-alta, AB-baixa e *d*), `replicas.csv` (RF20 e RF42:
 réplicas descartadas, taxa de descarte, menor contagem de cada célula tipo de dia × classe nas réplicas, e a maior
-diferença entre a média das AB por semente e a razão das somas), `desfechos.csv` (RF22, RF36: desfecho, passo que
+diferença entre a média das AB por semente e a razão das somas), `retiradas.csv` (RF21, RF37: as 11 retiradas de cada
+modelo), `desfechos.csv` (RF22, RF36: desfecho, passo que
 decidiu, categoria e direção de *d*, estabilidade, motivo e limites publicados) e as colunas de intervalo, descarte e
 desfecho da tabela da medida preenchidas. Na tabela, os intervalos saem em pontos percentuais com duas casas
 (`inferior;superior`), o mesmo `Decimal` que a regra compara; em `intervalos.csv`, em fração e sem arredondar.
@@ -273,6 +274,36 @@ que a segunda casa em pontos; o "percentil 0,21" do texto é o arredondamento de
 Equivalentes conhecidos na mutação (sem caso que os distinga no fluxo de hoje): desligar a conferência da média das AB
 contra a razão das somas (igualdade algébrica com as mesmas linhas) e desligar a conferência estimativa × medida.
 
+**Teste de estabilidade no tempo (`intervalo.retiradas`, `desfecho.retiradas_com_categoria`, `[estabilidade]`; pacote
+12).** O intervalo de *d* de cada modelo é recalculado 11 vezes, cada vez sem as datas de um ano de 2015 a 2025, no mesmo
+nível dos 12 intervalos, com o mesmo B e o mesmo bloco, e com o gerador reiniciado na semente do intervalo a cada
+retirada. As datas que ficam formam a série colada, com dois segmentos (um, quando o ano tirado é 2015 ou 2025); **os
+blocos não cruzam a emenda**: só começam em datas com nove datas depois delas no mesmo segmento (RF38 por segmento;
+ADR-0013, §6e, auditoria externa de 03/11, item (a), que substitui o acréscimo M-4 de 02/11). O texto de
+`[estabilidade] emenda` ("blocos sorteados na serie colada") é o de M-4, congelado pela *tag* `manifesto-v3`; por
+decisão do autor de 09/11 (crítica do pacote 12, A1, registrada no ADR-0013, §6e), o texto fica e se lê como "blocos
+dentro de cada segmento", e a regra executada é a de 03/11, anterior a qualquer execução sobre 2015 em diante. Sem retirada, o sorteio é o mesmo do pacote 10, número a número (conferido nas previsões reais contra a execução
+registrada). Retirada que deixa um tipo de dia sem uma das classes é ignorada e listada (RF37); **extensão fora do
+texto:** retirada com as duas classes, mas sem réplica válida, também é ignorada e listada, com o motivo. O RF37
+sozinho ignora no máximo 3 das 11 retiradas (se as quatro células tipo de dia × classe estivessem cada uma num ano só, o
+teste teria no máximo quatro anos com datas); a lista vazia só vem da extensão.
+`retiradas.csv` traz, por modelo e ano: datas e segmentos da série colada, situação e motivo, *d* sem o ano (estimativa e
+limites em fração), réplicas válidas e descarte, o intervalo publicado (`inferior;superior` em pontos), a categoria dele
+e a do intervalo completo (as quatro de `[estabilidade] categorias`, contando a direção), `muda_categoria` e a largura em
+pontos contra a do completo (ADR-0013, §6e, acréscimo d). **Unidades de `retiradas.csv`:** `estimativa_d`,
+`inferior_d` e `superior_d` em fração, sem arredondar; `d_publicado`, `largura_pp` e `largura_completo_pp` em pontos
+percentuais com duas casas; a largura é a diferença dos limites publicados (não o arredondamento da diferença em fração),
+e `largura_razao` é a largura sobre a do completo, duas casas, ao par. A Fase 3 para, antes de ler a origem, se `[estabilidade]` não
+descrever o teste implementado (retiradas, nível, semente, retirada sem classe, emenda, gatilho e efeito), se faltar ano
+com datas de teste ou se houver data fora de 2015–2025. Nas previsões reais, cada ano tem datas e nenhuma retirada deixa
+um tipo de dia sem uma das classes. Testes: `tests/test_estabilidade.py` (inícios só no mesmo segmento e nenhum bloco
+atravessando a emenda; o mesmo sorteio sem retirada; cada retirada igual à recontagem por força bruta na série colada;
+gerador reiniciado; retirada sem classe e sem limites ignoradas; categoria pelo valor publicado, mudança e largura; passo
+4 só no passo 3; lista vazia; fronteira pelo publicado, direção na mudança e largura, da crítica do pacote 12), os
+testes `test_pacote_12_*` e `test_a5_*` no comando (retirada ignorada até a célula; guarda de `[estabilidade]` antes de
+ler a origem) e `tests/ouro/test_estabilidade_real.py`. As 11 retiradas com B = 100.000 custam cerca de 9 min nas
+previsões reais (43 a 68 s cada, medido na crítica do pacote 12).
+
 Testes (`tests/test_intervalo.py`): T10b (blocos contíguos, só o último truncado, inícios de 0 a n − 10; réplica pelas
 somas igual à recontagem nas linhas das datas sorteadas, com os sete ativos de cada data), T10 (percentil de Bonferroni
 das réplicas do gerador do manifesto; reprodução independente do lote; descarte contado contra a força bruta), T10c (caso
@@ -285,9 +316,11 @@ intervalos de AB fica inteiro acima de 50%, "acerto acima do acaso não demonstr
 abaixo de −10 ou acima de +10 pontos dá "assimetria acima de 10 pontos", com a direção; inteiro entre −10 e +10, sem
 tocá-los, "equivalência dentro da margem"; tocando ou cruzando, "inconclusivo frente à margem"; (4) o teste de
 estabilidade rebaixa o desfecho do passo 3 a "inconclusivo por instabilidade no tempo" se alguma retirada mudar a
-categoria de *d*, contando a direção. **O passo 4 depende das retiradas do pacote 12**: até lá, `desfechos.csv` diz
-"nao avaliada (pacote 12)" na coluna `estabilidade` e a célula do desfecho na tabela da medida leva a marca
-"[estabilidade não avaliada]". **Extensão fora do texto:** se o teste tem as duas classes, mas todas as réplicas
+categoria de *d*, contando a direção; a coluna `estabilidade` conta as retiradas válidas que mudam a categoria e as
+ignoradas. **Lista vazia** (todas as retiradas ignoradas): o texto só rebaixa quando uma retirada muda a categoria, então
+o desfecho do passo 3 fica, com a estabilidade "nao avaliavel" e a marca "[estabilidade não avaliável]" na célula da
+tabela da medida (decisão do autor de 09/11, crítica do pacote 12, A3); com alguma retirada ignorada, mas não todas, a
+célula diz "[k de 11 retiradas válidas]", e `desfechos.csv` traz `retiradas_validas` e `retiradas_ignoradas`. **Extensão fora do texto:** se o teste tem as duas classes, mas todas as réplicas
 foram descartadas, o desfecho é "não estimável" no passo próprio `1b`, com o motivo. Fronteira: `Decimal(repr(float(x))) * 100`, duas casas, ao par,
 desigualdade estrita; tocar um limite nunca conta como ultrapassá-lo. **Unidades da tabela da medida:** AB, distância
 a 50% e *d* em fração; os três intervalos em pontos percentuais com duas casas ("-0.00" sai "0.00"). A Fase 3 para,
@@ -305,7 +338,7 @@ comando, os testes `test_pacote_11_*` e `test_a4_sem_intervalo_*`.
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
 | R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014; medida, escolha de C, tabela de uma linha, relatório e comando único (falta a execução sobre as 22 janelas, depois da *tag* do manifesto) |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | em curso: eventos dos sete ativos (pacote 6), painel conjunto e validações (pacote 7), quatro modelos, sementes, seleção das 12 tentativas e medição de tempo (pacote 8); 22 janelas dos quatro modelos, linha de base, tabela da medida sem intervalo, tabela por ativo, nota, AB por janela e verificações (pacote 9) |
-| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); falta o rebaixamento pela estabilidade (pacote 12) |
+| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12) |
 
 ## Glossário
 

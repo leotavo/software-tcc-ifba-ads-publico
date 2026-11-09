@@ -188,8 +188,8 @@ def relatorio_fase_2(campos: dict) -> str:
 
 
 def _secao_intervalos(campos: dict) -> list[str]:
-    """Seção da Fase 3: os 12 intervalos, o descarte e a menor contagem (pacote 10) e o desfecho (pacote 11); vazia na
-    Fase 2."""
+    """Seção da Fase 3: os 12 intervalos, o descarte e a menor contagem (pacote 10), as retiradas (pacote 12) e o
+    desfecho (pacote 11); vazia na Fase 2."""
     if campos.get("fase", 2) != 3:
         return []
     return [
@@ -209,6 +209,26 @@ def _secao_intervalos(campos: dict) -> list[str]:
         "",
         campos["replicas_md"],
         "",
+        "## Teste de estabilidade no tempo (RF21, RF37)",
+        "",
+        "O intervalo de d de cada modelo é recalculado 11 vezes, cada vez sem as datas de um ano de 2015 a 2025,",
+        "no mesmo nível, com o mesmo B e o mesmo bloco, e com o gerador reiniciado na semente do intervalo a cada",
+        "retirada. As datas que ficam formam a série colada (`segmentos`: datas antes e depois do ano tirado); os",
+        f"blocos não cruzam a emenda: só começam em datas com {campos['blocos'] - 1} datas depois delas no mesmo",
+        "segmento (ADR-0013, §6e, auditoria externa de 03/11, item (a); o texto de `[estabilidade] emenda` é o do",
+        'acréscimo M-4, de 02/11, congelado pela *tag*, e se lê como "blocos dentro de cada segmento", por decisão',
+        "do autor de 09/11). Retirada que deixa um tipo de dia sem uma das classes é ignorada e listada (RF37);",
+        "extensão fora do texto: retirada com as duas classes, mas sem réplica válida, também. O RF37 sozinho ignora",
+        "no máximo 3 das 11 retiradas; a lista vazia só vem da extensão. A categoria de cada retirada vem do valor",
+        "publicado, com as quatro categorias de `[estabilidade]` (a direção conta); `muda_categoria` compara com a do",
+        "intervalo completo. A mudança só rebaixa o desfecho do passo 3; nos outros passos, a linha é leitura.",
+        "**Unidades de `retiradas.csv`:** `estimativa_d`, `inferior_d` e `superior_d` em fração, sem arredondar;",
+        "`d_publicado`, `largura_pp` e `largura_completo_pp` em pontos percentuais com duas casas; a largura é a",
+        "diferença dos limites publicados (não o arredondamento da diferença em fração); `largura_razao` é a largura",
+        f"sobre a do completo, duas casas, ao par. Execução: {campos['retiradas_execucao']}.",
+        "",
+        campos["retiradas_md"],
+        "",
         "## Desfecho (RF22, RF36)",
         "",
         "Regra de `3-1-desenho.tex`, por modelo; entre os passos que decidem, vale o primeiro: (1) tipo de dia sem as",
@@ -217,10 +237,12 @@ def _secao_intervalos(campos: dict) -> list[str]:
         "comparado pelo valor publicado: `Decimal(repr(float(x))) * 100`, duas casas, arredondamento ao par,",
         "desigualdade estrita (tocar nunca conta como ultrapassar). **Unidades da tabela da medida:** AB, distância a",
         "50% e d em fração; os três intervalos em pontos percentuais com duas casas, o valor que a regra compara;",
-        "`intervalos.csv` traz os limites em fração, sem arredondar. **O passo 4 ainda não rodou (pacote 12):** a",
-        'coluna `estabilidade` diz isso, a célula do desfecho leva a marca "[estabilidade não avaliada]", e o',
-        "desfecho pode ser rebaixado depois. Passo `1b` (extensão fora do texto): o teste tem as duas classes, mas",
-        'todas as réplicas foram descartadas; sem intervalo, o desfecho é "não estimável".',
+        "`intervalos.csv` traz os limites em fração, sem arredondar. **Passo 4:** a coluna `estabilidade` conta as",
+        "retiradas válidas que mudam a categoria de d e as ignoradas. Sem nenhuma retirada válida (todas ignoradas), o",
+        'desfecho do passo 3 fica, com a estabilidade "nao avaliavel" e a marca "[estabilidade não avaliável]" na',
+        'célula; com alguma ignorada, mas não todas, a célula diz "[k de 11 retiradas válidas]". Passo `1b`',
+        "(extensão fora do texto): o teste tem as duas classes, mas todas as réplicas foram descartadas; sem",
+        'intervalo, o desfecho é "não estimável".',
         "",
         campos["desfechos_md"],
         "",

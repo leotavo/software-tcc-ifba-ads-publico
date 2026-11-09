@@ -19,7 +19,8 @@ Fase 3 (pacote 10): `--fase 3 --medida <pasta>` parte da etapa A registrada da F
 não treina) e acrescenta à etapa B os 12 intervalos por blocos de datas, a taxa de descarte e a menor contagem por
 célula nas réplicas (`intervalo.py`). Pacote 11: o desfecho de cada modelo pela regra do texto (`desfecho.py`), com
 a fronteira em duas casas; um tipo de dia sem as duas classes no teste dá "não estimável" sem parar a etapa B.
-Estabilidade, T9 e verificações dos pacotes 12 a 14 ainda não.
+Pacote 12: o teste de estabilidade no tempo (11 retiradas de um ano, `retiradas.csv`) e o rebaixamento do passo 4.
+T9 e verificações dos pacotes 13 e 14 ainda não.
 """
 
 import argparse
@@ -93,11 +94,25 @@ FORA_FASE_2 = [
     "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
 ]
 FORA_FASE_3 = [
-    "teste de estabilidade, as 11 retiradas (pacote 12): o desfecho ainda não passa pelo rebaixamento do passo 4",
     "T9 e reprodução (pacote 13)",
     "verificações das regras de estado de 100 e 250 e dos blocos de 20 (pacote 14), sobre estas mesmas previsões",
     "tabelas em .tex (pacote 15)",
     "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
+]
+COLUNAS_RETIRADAS_MD = [
+    "modelo",
+    "ano_retirado",
+    "segmentos",
+    "situacao",
+    "d_publicado",
+    "categoria_d",
+    "muda_categoria",
+    "largura_pp",
+    "largura_completo_pp",
+    "largura_razao",
+    "validas",
+    "taxa_descarte",
+    "motivo",
 ]
 VIESES_NAO_TESTADOS = [
     "a sobreposição dos rótulos de dias vizinhos dentro do treino não é corrigida (`3-1-desenho.tex`)",
@@ -410,8 +425,8 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
     Lê só arquivos de `origem` listados no `SHA256SUMS` da etapa A (`conferir_origem_da_etapa_b` vem antes); não treina
     e não importa `modelos`. Grava em `saida`, nunca em `origem`: a tabela da medida, a tabela por ativo, a nota de
     precisão e *recall*, a AB por janela, as verificações, o relatório e o `SHA256SUMS` de `saida`, e uma linha em
-    `execucoes.tsv`. Na Fase 3, também `intervalos.csv` e `replicas.csv`, e as colunas de intervalo e descarte da
-    tabela preenchidas; a saída da Fase 2 não muda.
+    `execucoes.tsv`. Na Fase 3, também `intervalos.csv`, `replicas.csv`, `retiradas.csv` e `desfechos.csv`, e as
+    colunas de intervalo, descarte e desfecho da tabela preenchidas; a saída da Fase 2 não muda.
     """
     inicio = datetime.now().astimezone()
     saida.mkdir(parents=True)
@@ -449,10 +464,16 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
     ]
     extras = {}
     if fase == 3:
-        tabela_intervalos, replicas, extras = _intervalos_da_fase_3(teste, modelos, estado, valores, sem_classe)
+        tabela_intervalos, replicas, tabela_retiradas, extras = _intervalos_da_fase_3(
+            teste, modelos, estado, valores, sem_classe
+        )
         tabela_intervalos.to_csv(saida / "intervalos.csv", index=False, lineterminator="\n")
         replicas.to_csv(saida / "replicas.csv", index=False, lineterminator="\n")
-        tabela_desfechos = desfecho.desfechos(tabela_intervalos, sem_classe, valores)
+        retiradas = desfecho.retiradas_com_categoria(tabela_retiradas, tabela_intervalos, valores)  # pacote 12
+        retiradas.to_csv(saida / "retiradas.csv", index=False, lineterminator="\n")
+        extras["retiradas_md"] = f"```\n{retiradas[COLUNAS_RETIRADAS_MD].to_string(index=False)}\n```"
+        categorias, ignoradas = desfecho.categorias_por_modelo(retiradas)
+        tabela_desfechos = desfecho.desfechos(tabela_intervalos, sem_classe, valores, categorias, ignoradas)
         tabela_desfechos.to_csv(saida / "desfechos.csv", index=False, lineterminator="\n")
         extras["desfechos_md"] = f"```\n{tabela_desfechos.to_string(index=False)}\n```"
         for linha in linhas_tabela:
@@ -510,8 +531,9 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
 
 def _intervalos_da_fase_3(
     teste: pd.DataFrame, modelos: list[str], estado: str, valores: dict, sem_classe: dict[str, str]
-) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
-    """Os 12 intervalos (RF19), descarte (RF20) e menor contagem (RF42), com tempo e pico de memória das réplicas.
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+    """Os 12 intervalos (RF19), descarte (RF20) e menor contagem (RF42), com tempo e pico de memória das réplicas, e
+    os intervalos de d das 11 retiradas (RF21, RF37; pacote 12), com o tempo delas.
 
     A estimativa das contagens é conferida contra a medida da tabela, salvo no modelo sem as duas classes num tipo de
     dia, que não tem medida (NaN nas duas; passo 1 do desfecho)."""
@@ -526,6 +548,12 @@ def _intervalos_da_fase_3(
     tabela_intervalos = tabela_intervalos.sort_values("modelo", key=lambda c: c.map(ordem), kind="stable")
     replicas = replicas.sort_values("modelo", key=lambda c: c.map(ordem), kind="stable").reset_index(drop=True)
     tabela_intervalos = tabela_intervalos.reset_index(drop=True)
+    relogio = time.perf_counter()
+    tabela_retiradas = intervalo.retiradas(contagens, valores)
+    segundos_retiradas = time.perf_counter() - relogio
+    tabela_retiradas = tabela_retiradas.sort_values(
+        ["ano_retirado", "modelo"], key=lambda c: c.map(ordem) if c.name == "modelo" else c, kind="stable"
+    ).reset_index(drop=True)
     for modelo, medida, estimada in tabela_intervalos[["modelo", "medida", "estimativa"]].itertuples(index=False):
         if sem_classe[modelo]:
             continue
@@ -543,12 +571,16 @@ def _intervalos_da_fase_3(
         f"(2 x {valores['intervalo']['m']}))",
         "intervalo_execucao": f"{segundos:.1f} s; pico de memória rastreado {pico / 2**20:.1f} MiB; lotes de "
         f"{intervalo.LOTE} réplicas",
+        "retiradas_execucao": f"{segundos_retiradas:.1f} s para as {len(intervalo.anos_das_retiradas(valores))} "
+        "retiradas",
+        "blocos": valores["intervalo"]["blocos"],
     }
-    return tabela_intervalos, replicas, extras
+    return tabela_intervalos, replicas, tabela_retiradas, extras
 
 
 def fase_3_medida(origem: Path) -> None:
-    """`--fase 3 --medida <pasta>`: etapa B com os intervalos, a partir da etapa A registrada da Fase 2 (pacote 10).
+    """`--fase 3 --medida <pasta>`: etapa B com os intervalos, as retiradas e o desfecho, a partir da etapa A registrada
+    da Fase 2 (pacotes 10 a 12).
 
     Mesmas guardas do `--fase 2 --medida`: *commit* limpo, *tag* do manifesto e origem conferida contra a linha da etapa
     A em `execucoes.tsv`. Grava em `saidas/fase3-medida-<início>-<commit>/`, nunca na pasta de origem.
@@ -558,6 +590,7 @@ def fase_3_medida(origem: Path) -> None:
     valores = manifesto.carregar()
     intervalo.conferir_versao_do_gerador(valores)  # crítica do pacote 10, A2
     desfecho.conferir_manifesto(valores)  # pacote 11: a regra implementada é a do manifesto, antes de ler a origem
+    intervalo.conferir_estabilidade(valores)  # pacote 12: idem para as retiradas
     origem = conferir_origem_da_etapa_b(Path(origem).resolve())
     saida = SAIDAS / f"fase3-medida-{datetime.now().astimezone():%Y%m%dT%H%M%S}-{commit}"
     comando = f"python -m avaliacao --fase 3 --medida {_relativo(origem)}"

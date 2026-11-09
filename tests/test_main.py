@@ -5,6 +5,7 @@ de verdade sobre previsões sintéticas em que três regras diferentes dariam tr
 """
 
 import hashlib
+from decimal import Decimal
 
 import pandas as pd
 import pytest
@@ -233,7 +234,20 @@ def _teste_dos_quatro():
     teste = pd.concat(partes, ignore_index=True)
     valor = {"logistica": 0.1, "arvore": 3, "random_forest": 10, "hist_gradient_boosting": 50}  # como no esquema real
     teste["valor"] = pd.Series([valor[m] for m in teste["modelo"]], dtype=object)
-    return teste.assign(fim_rotulo="2015-01-30", eventos_sha256="e" * 64, proventos_sha256="p" * 64)
+    teste["data"] = teste["data"].map(_espalhadas(sorted(teste["data"].unique())))
+    fim_rotulo = (pd.to_datetime(teste["data"]) + pd.Timedelta(days=7)).dt.strftime("%Y-%m-%d")
+    return teste.assign(fim_rotulo=fim_rotulo, eventos_sha256="e" * 64, proventos_sha256="p" * 64)
+
+
+def _espalhadas(datas: list[str]) -> dict[str, str]:
+    """As 40 datas sintéticas espalhadas pelos anos de 2015 a 2025, na mesma ordem (pacote 12: cada retirada tira um
+    ano com datas); 2015 e 2025 com 5 datas, para que a série colada tenha um bloco de 5 em cada segmento."""
+    por_ano = [5, 4, 4, 4, 3, 3, 3, 3, 3, 3, 5]
+    novas = [
+        d for ano, k in zip(range(2015, 2026), por_ano, strict=True) for d in pd.bdate_range(f"{ano}-03-02", periods=k)
+    ]
+    assert len(datas) == len(novas) == 40
+    return dict(zip(datas, (d.strftime("%Y-%m-%d") for d in novas), strict=True))
 
 
 def _linha_de_base():
@@ -426,11 +440,10 @@ def test_pacote_10_fase_3_medida_acrescenta_os_intervalos_sem_mudar_as_tabelas_d
     desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False, dtype=str)
     assert list(desfechos["modelo"]) == list(tabela["modelo"])
     assert list(desfechos["d_publicado"]) == list(tabela["intervalo_d"])  # a tabela imprime o Decimal da decisão
-    no_passo_3 = desfechos["passo"] == "3"  # só o desfecho dado por d espera a estabilidade (pacote 12)
-    assert (desfechos.loc[no_passo_3, "estabilidade"] == comando.desfecho.SEM_ESTABILIDADE).all()
-    assert (desfechos.loc[~no_passo_3, "estabilidade"] == "").all()
-    marcadas = tabela["desfecho"].str.endswith(comando.desfecho.MARCA_SEM_ESTABILIDADE)  # A1
-    assert list(marcadas) == list(no_passo_3)
+    por_d = desfechos["passo"].isin(["3", "4"])  # pacote 12: o passo 4 rodou para todo desfecho dado por d
+    assert desfechos.loc[por_d, "estabilidade"].str.contains("retiradas mud").all()
+    assert (desfechos.loc[~por_d, "estabilidade"] == "").all()
+    assert not tabela["desfecho"].str.contains(r"\[estabilidade").any()  # a marca do pacote 11 saiu
     for nome in ("tabela-por-ativo.csv", "verificacoes.csv", "ab-por-janela.csv"):
         assert (fase_3 / nome).read_bytes() == (saida / "medida" / nome).read_bytes()
     antes = pd.read_csv(saida / "medida" / "tabela-medida.csv", keep_default_na=False)
@@ -441,6 +454,168 @@ def test_pacote_10_fase_3_medida_acrescenta_os_intervalos_sem_mudar_as_tabelas_d
     assert all(item in relatorio for item in comando.FORA_FASE_3) and comando.FORA_FASE_2[0] not in relatorio
     assert "Intervalos por blocos" not in (saida / "medida" / "relatorio-execucao.md").read_text("utf-8")
     assert registros[-1]["comando"] == f"python -m avaliacao --fase 3 --medida {saida.as_posix()}"
+
+
+@pytest.mark.rf("RF21", "RF37", "RF16", "RF22", "RF29")
+def test_pacote_12_fase_3_publica_as_retiradas_e_o_passo_4_decide_pela_tabela(fase_2_registrada, monkeypatch):
+    _, _, saida = fase_2_registrada
+    valores = comando.manifesto.carregar()
+    valores["intervalo"]["B"] = 100
+    valores["intervalo"]["blocos"] = 5
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    retiradas = pd.read_csv(fase_3 / "retiradas.csv", keep_default_na=False, dtype=str)
+    modelos = ["logistica", "arvore", "random_forest", "hist_gradient_boosting"]
+    assert list(retiradas["modelo"]) == modelos * 11  # na ordem da tabela da medida, ano a ano
+    assert list(retiradas["ano_retirado"]) == [str(a) for a in range(2015, 2026) for _ in modelos]
+    assert (retiradas["situacao"] == "valida").all() and (retiradas["B"] == "100").all()
+    segmentos = retiradas["segmentos"].str.split("+").map(lambda partes: sum(map(int, partes)))
+    assert (segmentos == retiradas["datas"].astype(int)).all()
+    assert set(retiradas.loc[retiradas["ano_retirado"].isin(["2015", "2025"]), "segmentos"].str.count(r"\+")) == {0}
+    assert set(retiradas.loc[~retiradas["ano_retirado"].isin(["2015", "2025"]), "segmentos"].str.count(r"\+")) == {1}
+    desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False, dtype=str).set_index("modelo")
+    tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False).set_index("modelo")
+    for modelo in modelos:  # nos dados sintéticos, os quatro param no passo 2: as retiradas ficam como leitura
+        parte = retiradas[retiradas["modelo"] == modelo]
+        assert desfechos.loc[modelo, "passo"] == "2" and desfechos.loc[modelo, "estabilidade"] == ""
+        inferior, superior = (Decimal(x) for x in desfechos.loc[modelo, "d_publicado"].split(";"))
+        assert (parte["categoria_completo"] == comando.desfecho.categoria_de_d(inferior, superior, valores)).all()
+        assert set(parte["muda_categoria"]) <= {"sim", "nao"} and (parte["categoria_d"] != "").all()
+        assert tabela.loc[modelo, "desfecho"] == desfechos.loc[modelo, "desfecho"]  # sem marca
+    relatorio = (fase_3 / "relatorio-execucao.md").read_text("utf-8")
+    assert "Teste de estabilidade no tempo (RF21, RF37)" in relatorio and "para as 11 retiradas" in relatorio
+    assert "com 4 datas depois delas" in relatorio  # blocos - 1 do manifesto, aqui 5 - 1 (A4)
+    cabecalho = next(linha for linha in relatorio.splitlines() if "ano_retirado" in linha)  # a tabela das retiradas
+    assert all(coluna in cabecalho for coluna in ("largura_razao", "validas", "taxa_descarte"))  # A4
+    assert "teste de estabilidade" not in " ".join(comando.FORA_FASE_3)
+
+
+@pytest.mark.rf("RF21", "RF22", "RF36", "RF16")
+@pytest.mark.parametrize("muda_em_2019", [True, False], ids=["2019-abaixo-rebaixa", "todas-dentro-fica"])
+def test_pacote_12_passo_4_no_comando_pela_tabela_de_retiradas(fase_2_registrada, monkeypatch, muda_em_2019):
+    """A logística, forçada ao passo 3 ("equivalência"), é rebaixada a "instabilidade" se uma retirada tem d inteiro
+    abaixo de -10 e fica como está se todas ficam dentro da margem; os outros três seguem no passo 2."""
+    _, _, saida = fase_2_registrada
+    valores = comando.manifesto.carregar()
+    valores["intervalo"]["B"] = 100
+    valores["intervalo"]["blocos"] = 5
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    intervalos_originais, retiradas_originais = comando.intervalo.intervalos, comando.intervalo.retiradas
+
+    def logistica_equivalente(contagens, valores_, **kwargs):
+        tabela, replicas = intervalos_originais(contagens, valores_, **kwargs)
+        if kwargs.get("segmentos") is None:  # só o intervalo completo
+            for medida, par in {"ab_alta": (0.55, 0.65), "d": (-0.05, 0.05)}.items():
+                tabela.loc[
+                    (tabela["modelo"] == "logistica") & (tabela["medida"] == medida), ["inferior", "superior"]
+                ] = par
+        return tabela, replicas
+
+    def retiradas_da_logistica(contagens, valores_):
+        tabela = retiradas_originais(contagens, valores_)
+        logistica = tabela["modelo"] == "logistica"
+        tabela.loc[logistica, ["inferior_d", "superior_d"]] = (-0.06, 0.04)
+        if muda_em_2019:
+            tabela.loc[logistica & (tabela["ano_retirado"] == 2019), ["inferior_d", "superior_d"]] = (-0.30, -0.20)
+        return tabela
+
+    monkeypatch.setattr(comando.intervalo, "intervalos", logistica_equivalente)
+    monkeypatch.setattr(comando.intervalo, "retiradas", retiradas_da_logistica)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    retiradas = pd.read_csv(fase_3 / "retiradas.csv", keep_default_na=False, dtype=str)
+    logistica = retiradas[retiradas["modelo"] == "logistica"].set_index("ano_retirado")
+    categorias, nomes = valores["estabilidade"]["categorias"], valores["desfecho"]["desfechos"]
+    assert (logistica["categoria_completo"] == categorias[2]).all() and logistica.loc[
+        "2015", "largura_completo_pp"
+    ] == "10.00"
+    desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False, dtype=str).set_index("modelo")
+    tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False).set_index("modelo")
+    if muda_em_2019:
+        assert logistica.loc["2019", ["d_publicado", "categoria_d", "muda_categoria"]].tolist() == [
+            "-30.00;-20.00",
+            categorias[0],
+            "sim",
+        ]
+        assert (logistica.drop(index="2019")["muda_categoria"] == "nao").all()
+        esperado = (nomes[5], "4", "1 de 11 retiradas mudam a categoria")
+    else:
+        assert (logistica["muda_categoria"] == "nao").all() and (logistica["largura_pp"] == "10.00").all()
+        esperado = (nomes[3], "3", "nenhuma de 11 retiradas muda a categoria")
+    assert tuple(desfechos.loc["logistica", ["desfecho", "passo", "estabilidade"]]) == esperado
+    assert tabela.loc["logistica", "desfecho"] == esperado[0]  # sem marca
+    assert (desfechos.drop(index="logistica")["passo"] == "2").all()
+
+
+@pytest.mark.rf("RF21", "RF37", "RF16", "RF22")
+def test_a5_retirada_ignorada_no_comando_chega_a_desfechos_e_a_celula(fase_2_registrada, monkeypatch):
+    """Crítica do pacote 12, A5 e A3: "sobe" nos dias de alta da logística só em 2018; a retirada de 2018 é ignorada e
+    listada, e a logística, forçada ao passo 3, sai com "1 ignoradas" e "[10 de 11 retiradas válidas]" na célula."""
+    _, _, saida = fase_2_registrada
+    valores = comando.manifesto.carregar()
+    valores["intervalo"]["B"] = 100
+    valores["intervalo"]["blocos"] = 5
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    teste = comando._previsoes_lidas(saida / "previsoes-teste.csv")
+    alta_fora_de_2018 = (
+        (teste["modelo"] == "logistica") & (teste["estado_200"] == "alta") & ~teste["data"].str.startswith("2018")
+    )
+    teste.loc[alta_fora_de_2018, "rotulo"] = 0
+    teste.to_csv(saida / "previsoes-teste.csv", index=False, lineterminator="\n")
+    monkeypatch.setattr(comando, "conferir_origem_da_etapa_b", lambda pasta: pasta)  # origem conferida em outro teste
+    intervalos_originais, retiradas_originais = comando.intervalo.intervalos, comando.intervalo.retiradas
+
+    def logistica_equivalente(contagens, valores_, **kwargs):
+        tabela, replicas = intervalos_originais(contagens, valores_, **kwargs)
+        if kwargs.get("segmentos") is None:  # só o intervalo completo
+            for medida, par in {"ab_alta": (0.55, 0.65), "ab_baixa": (0.45, 0.6), "d": (-0.05, 0.05)}.items():
+                alvo = (tabela["modelo"] == "logistica") & (tabela["medida"] == medida)
+                tabela.loc[alvo, ["inferior", "superior"]] = par
+        return tabela, replicas
+
+    def validas_dentro(contagens, valores_):
+        tabela = retiradas_originais(contagens, valores_)
+        alvo = (tabela["modelo"] == "logistica") & (tabela["situacao"] == "valida")
+        tabela.loc[alvo, ["inferior_d", "superior_d"]] = (-0.06, 0.04)
+        return tabela
+
+    monkeypatch.setattr(comando.intervalo, "intervalos", logistica_equivalente)
+    monkeypatch.setattr(comando.intervalo, "retiradas", validas_dentro)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    retiradas = pd.read_csv(fase_3 / "retiradas.csv", keep_default_na=False, dtype=str)
+    logistica = retiradas[retiradas["modelo"] == "logistica"].set_index("ano_retirado")
+    assert logistica.loc["2018", "situacao"] == "ignorada"
+    assert logistica.loc["2018", "motivo"].endswith("alta com rótulos [0]")
+    assert (logistica.drop(index="2018")["situacao"] == "valida").all()
+    desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False, dtype=str).set_index("modelo")
+    nomes = valores["desfecho"]["desfechos"]
+    colunas = ["desfecho", "passo", "estabilidade", "retiradas_validas", "retiradas_ignoradas"]
+    assert tuple(desfechos.loc["logistica", colunas]) == (
+        nomes[3],
+        "3",
+        "nenhuma de 10 retiradas muda a categoria; 1 ignoradas",
+        "10",
+        "1",
+    )
+    tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False).set_index("modelo")
+    assert tabela.loc["logistica", "desfecho"] == nomes[3] + " [10 de 11 retiradas válidas]"
+
+
+@pytest.mark.rf("RF21", "RF37")
+def test_a5_fase_3_para_antes_de_ler_a_origem_se_a_estabilidade_do_manifesto_mudar(fase_2_registrada, monkeypatch):
+    """Crítica do pacote 12, A5: a guarda de `[estabilidade]` vem antes da origem, como a do desfecho."""
+    _, registros, saida = fase_2_registrada
+    linhas = len(registros)
+    valores = comando.manifesto.carregar()
+    valores["estabilidade"]["emenda"] = "datas do ano retiradas; blocos atravessam a emenda"
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    lidas = []
+    monkeypatch.setattr(comando, "conferir_origem_da_etapa_b", lambda pasta: lidas.append(pasta) or pasta)
+    with pytest.raises(ValueError, match=r"\[estabilidade\] emenda"):
+        comando.main(["--fase", "3", "--medida", str(saida)])
+    assert lidas == [] and len(registros) == linhas and not list(saida.parent.glob("fase3-medida-*"))
 
 
 @pytest.mark.rf("RF16", "RF22", "RF29")
@@ -487,8 +662,10 @@ def test_a4_sem_intervalo_com_as_classes_no_teste_da_passo_1b_no_comando(fase_2_
     monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
     original = comando.intervalo.intervalos
 
-    def todas_descartadas_na_logistica(contagens, valores_):
-        tabela, replicas = original(contagens, valores_)
+    def todas_descartadas_na_logistica(contagens, valores_, **kwargs):
+        tabela, replicas = original(contagens, valores_, **kwargs)
+        if kwargs.get("segmentos") is not None:  # pacote 12: as retiradas ficam como saem
+            return tabela, replicas
         logistica = tabela["modelo"] == "logistica"
         tabela.loc[logistica, ["inferior", "superior"]] = float("nan")
         tabela.loc[logistica, "motivo"] = "todas as réplicas descartadas"
