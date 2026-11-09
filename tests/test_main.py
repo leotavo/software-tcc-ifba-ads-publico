@@ -231,6 +231,8 @@ def _teste_dos_quatro():
     for modelo in ("logistica", "hist_gradient_boosting"):
         partes += [_bloco(modelo, j, a, None, 6, 7) for j in ("J00", "J01") for a in ("LREN3", "BOVA11")]
     teste = pd.concat(partes, ignore_index=True)
+    valor = {"logistica": 0.1, "arvore": 3, "random_forest": 10, "hist_gradient_boosting": 50}  # como no esquema real
+    teste["valor"] = pd.Series([valor[m] for m in teste["modelo"]], dtype=object)
     return teste.assign(fim_rotulo="2015-01-30", eventos_sha256="e" * 64, proventos_sha256="p" * 64)
 
 
@@ -358,22 +360,23 @@ def test_pacote_9_medida_refaz_a_etapa_b_a_partir_da_etapa_a_registrada(fase_2_r
 
 
 @pytest.mark.rf("RF29", "RNF1")
-def test_pacote_9_medida_para_com_origem_adulterada_ou_sem_registro(fase_2_registrada, monkeypatch, tmp_path):
+@pytest.mark.parametrize("fase", ["2", "3"])  # crítica do pacote 10, A1: a Fase 3 usa as mesmas guardas
+def test_pacote_9_medida_para_com_origem_adulterada_ou_sem_registro(fase_2_registrada, monkeypatch, tmp_path, fase):
     _, _, saida = fase_2_registrada
     original = (saida / "previsoes-teste.csv").read_bytes()
     (saida / "previsoes-teste.csv").write_bytes(original.replace(b",1,", b",0,", 1))  # CSV adulterado
     with pytest.raises(RuntimeError, match="previsoes-teste.csv difere"):
-        comando.main(["--fase", "2", "--medida", str(saida)])
+        comando.main(["--fase", fase, "--medida", str(saida)])
     somas = (saida / "SHA256SUMS").read_bytes()
     (saida / "SHA256SUMS").write_text(comando.sha256_dos_arquivos(saida), "utf-8", newline="\n")  # regravado
     with pytest.raises(RuntimeError, match="SHA256SUMS diferente do registrado"):
-        comando.main(["--fase", "2", "--medida", str(saida)])
+        comando.main(["--fase", fase, "--medida", str(saida)])
     (saida / "previsoes-teste.csv").write_bytes(original)
     (saida / "SHA256SUMS").write_bytes(somas)
     monkeypatch.setattr(comando, "REGISTRO", tmp_path / "outro.tsv")  # pasta sem linha no registro
     with pytest.raises(RuntimeError, match="nenhuma etapa A"):
-        comando.main(["--fase", "2", "--medida", str(saida)])
-    assert not list(saida.parent.glob("fase2-medida-*"))
+        comando.main(["--fase", fase, "--medida", str(saida)])
+    assert not list(saida.parent.glob(f"fase{fase}-medida-*"))
 
 
 @pytest.mark.rf("RF29")
@@ -399,3 +402,65 @@ def test_a4_validacoes_dos_modelos_cortam_o_painel_antes_de_2015(monkeypatch):
     valores = comando.manifesto.carregar()
     assert execucao.ensaio_validacao_dos_modelos(valores) == ("prev", {}, "cont", "painel")
     assert vistos == [(pd.Timestamp("2015-01-01"), valores["ativos"]["codigos"])]
+
+
+@pytest.mark.rf("RF19", "RF20", "RF29")
+def test_pacote_10_fase_3_medida_acrescenta_os_intervalos_sem_mudar_as_tabelas_da_fase_2(
+    fase_2_registrada, monkeypatch
+):
+    _, registros, saida = fase_2_registrada
+    valores = comando.manifesto.carregar()
+    valores["intervalo"]["B"] = 300  # o comando lê o B do manifesto; aqui, menor para o teste
+    valores["intervalo"]["blocos"] = 5  # e o tamanho do bloco (A6)
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    intervalos = pd.read_csv(fase_3 / "intervalos.csv")
+    assert len(intervalos) == 12 and set(intervalos["medida"]) == {"ab_alta", "ab_baixa", "d"}
+    assert (intervalos["B"] == 300).all() and (intervalos["inferior"] <= intervalos["superior"]).all()
+    assert (intervalos["blocos"] == 5).all()
+    replicas = pd.read_csv(fase_3 / "replicas.csv")
+    assert list(replicas["execucoes"]) == [1, 10, 10, 1]
+    tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False)
+    assert all(";" in x for x in tabela["intervalo_d"]) and (tabela["desfecho"] == "").all()
+    for nome in ("tabela-por-ativo.csv", "verificacoes.csv", "ab-por-janela.csv"):
+        assert (fase_3 / nome).read_bytes() == (saida / "medida" / nome).read_bytes()
+    antes = pd.read_csv(saida / "medida" / "tabela-medida.csv", keep_default_na=False)
+    pd.testing.assert_frame_equal(tabela[["modelo", "ab_alta", "d"]], antes[["modelo", "ab_alta", "d"]])
+    relatorio = (fase_3 / "relatorio-execucao.md").read_text("utf-8")
+    assert "fase 3" in relatorio and "Intervalos por blocos" in relatorio and "pico de memória" in relatorio
+    assert "com intervalo (RF14" in relatorio and "sem intervalo (RF14" not in relatorio
+    assert all(item in relatorio for item in comando.FORA_FASE_3) and comando.FORA_FASE_2[0] not in relatorio
+    assert "Intervalos por blocos" not in (saida / "medida" / "relatorio-execucao.md").read_text("utf-8")
+    assert registros[-1]["comando"] == f"python -m avaliacao --fase 3 --medida {saida.as_posix()}"
+
+
+@pytest.mark.rf("RF19")
+def test_pacote_10_fase_3_so_com_medida():
+    with pytest.raises(SystemExit):
+        comando.main(["--fase", "3"])
+    with pytest.raises(SystemExit):
+        comando.main(["--fase", "3", "--ate-selecao", "--medida", "x"])
+
+
+@pytest.mark.rf("RF29", "RNF7")
+@pytest.mark.parametrize("falha", ["commit", "tag", "numpy"])
+def test_a1_fase_3_para_antes_de_ler_a_origem_sem_commit_limpo_tag_ou_numpy_do_manifesto(
+    fase_2_registrada, monkeypatch, falha
+):
+    _, registros, saida = fase_2_registrada
+    linhas = len(registros)
+
+    def falhar(*args):
+        raise RuntimeError(f"falha plantada: {falha}")
+
+    lidas = []
+    monkeypatch.setattr(comando, "conferir_origem_da_etapa_b", lambda pasta: lidas.append(pasta) or pasta)
+    alvo = {"commit": "commit_limpo", "tag": "conferir_tag_do_manifesto"}.get(falha)
+    if alvo:
+        monkeypatch.setattr(comando, alvo, falhar)
+    else:
+        monkeypatch.setattr(comando.intervalo, "conferir_versao_do_gerador", falhar)
+    with pytest.raises(RuntimeError, match="falha plantada"):
+        comando.main(["--fase", "3", "--medida", str(saida)])
+    assert lidas == [] and len(registros) == linhas and not list(saida.parent.glob("fase3-medida-*"))

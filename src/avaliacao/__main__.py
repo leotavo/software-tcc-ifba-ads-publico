@@ -14,6 +14,10 @@ em diante; escolha de cada modelo pela regra do RF13, árvore e RF pela média d
 (ADR-0015). Sem `--ate-selecao` (pacote 9), confere essa *tag* antes de qualquer cálculo, refaz a seleção e para se
 ela diferir da *tag*; depois, as 22 janelas dos quatro modelos e da linha de base, a tabela da medida sem intervalo, a
 tabela por ativo, a nota de precisão e *recall*, a AB por janela e as verificações descritivas.
+
+Fase 3 (pacote 10): `--fase 3 --medida <pasta>` parte da etapa A registrada da Fase 2 (as mesmas previsões; a Fase 3
+não treina) e acrescenta à etapa B os 12 intervalos por blocos de datas, a taxa de descarte e a menor contagem por
+célula nas réplicas (`intervalo.py`). Desfecho, estabilidade, T9 e verificações dos pacotes 11 a 14 ainda não.
 """
 
 import argparse
@@ -21,12 +25,14 @@ import csv
 import hashlib
 import json
 import platform
+import time
+import tracemalloc
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 
-from avaliacao import manifesto
+from avaliacao import intervalo, manifesto
 from avaliacao.execucao import (
     ATIVO,
     MODELO,
@@ -57,6 +63,7 @@ from avaliacao.medida import (
     ab_das_validacoes,
     ab_por_janela,
     conferir_sementes_do_teste,
+    contagens_por_semente,
     escolher,
     media_dos_tipos,
     medida_do_modelo,
@@ -80,6 +87,13 @@ FORA_FASE_2 = [
     "teste de estabilidade (pacote 12), T9 e reprodução (pacote 13)",
     "verificações das regras de estado de 100 e 250 e dos blocos de 20 (pacote 14), sobre estas mesmas previsões",
     "tabelas em .tex (com as colunas da Fase 3)",
+    "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
+]
+FORA_FASE_3 = [
+    "desfecho e fronteira em duas casas (pacote 11); a coluna sai vazia na tabela",
+    "teste de estabilidade, as 11 retiradas (pacote 12), T9 e reprodução (pacote 13)",
+    "verificações das regras de estado de 100 e 250 e dos blocos de 20 (pacote 14), sobre estas mesmas previsões",
+    "tabelas em .tex (pacote 15)",
     "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
 ]
 VIESES_NAO_TESTADOS = [
@@ -214,6 +228,11 @@ def fase_1(ate_selecao: bool) -> None:
     (pasta / "SHA256SUMS").write_text(sha256_dos_arquivos(pasta), "utf-8", newline="\n")
     _registrar(inicio, commit, comando, pasta, aquecimento_todo, len(validacao) + len(teste), refs)
     print(f"AB alta {medida['ab_alta']:.4f}; AB baixa {medida['ab_baixa']:.4f}; d {medida['d']:+.4f}; em {pasta.name}")
+
+
+def fase_3(medida: Path) -> None:
+    """Fase 3 (pacote 10): só a etapa B, com intervalos, a partir da etapa A registrada da Fase 2."""
+    fase_3_medida(medida)
 
 
 def fase_2(ate_selecao: bool, medida: Path | None = None) -> None:
@@ -380,13 +399,16 @@ def _previsoes_lidas(caminho: Path) -> pd.DataFrame:
     )
 
 
-def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comando: str) -> None:
+def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comando: str, fase: int = 2) -> None:
     """Etapa B da Fase 2 a partir das previsões gravadas e conferidas: tabelas sem intervalo, verificações e relatório.
+
+    Com `fase=3` (pacote 10), acrescenta os intervalos.
 
     Lê só arquivos de `origem` listados no `SHA256SUMS` da etapa A (`conferir_origem_da_etapa_b` vem antes); não treina
     e não importa `modelos`. Grava em `saida`, nunca em `origem`: a tabela da medida, a tabela por ativo, a nota de
     precisão e *recall*, a AB por janela, as verificações, o relatório e o `SHA256SUMS` de `saida`, e uma linha em
-    `execucoes.tsv`.
+    `execucoes.tsv`. Na Fase 3, também `intervalos.csv` e `replicas.csv`, e as colunas de intervalo e descarte da
+    tabela preenchidas; a saída da Fase 2 não muda.
     """
     inicio = datetime.now().astimezone()
     saida.mkdir(parents=True)
@@ -412,6 +434,13 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
         }
         for modelo, medida in medidas.items()
     ]
+    extras = {}
+    if fase == 3:
+        tabela_intervalos, replicas, extras = _intervalos_da_fase_3(teste, modelos, estado, valores)
+        tabela_intervalos.to_csv(saida / "intervalos.csv", index=False, lineterminator="\n")
+        replicas.to_csv(saida / "replicas.csv", index=False, lineterminator="\n")
+        for linha in linhas_tabela:
+            linha.update(intervalo.colunas_da_tabela(tabela_intervalos, replicas, linha["modelo"]))
     tabela = tabela_medida(linhas_tabela)
     tabela.to_csv(saida / "tabela-medida.csv", index=False, lineterminator="\n")
     tabela_por_ativo(teste, estado).to_csv(saida / "tabela-por-ativo.csv", index=False, lineterminator="\n")
@@ -445,8 +474,9 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
             "listados": len(listados),
             "listados_md": f"```\n{listados.to_string(index=False)}\n```" if len(listados) else "(nenhuma data)",
             "aquecimento": resumo["aquecimento"],
-            "fora": FORA_FASE_2,
+            "fora": FORA_FASE_3 if fase == 3 else FORA_FASE_2,
             "vieses": VIESES_NAO_TESTADOS,
+            **extras,
         }
     )
     (saida / "relatorio-execucao.md").write_text(texto, "utf-8", newline="\n")
@@ -455,6 +485,56 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
     for modelo, medida in medidas.items():
         print(f"{modelo}: AB alta {medida['ab_alta']:.4f}; AB baixa {medida['ab_baixa']:.4f}; d {medida['d']:+.4f}")
     print(f"em {_relativo(saida)}")
+
+
+def _intervalos_da_fase_3(
+    teste: pd.DataFrame, modelos: list[str], estado: str, valores: dict
+) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    """Os 12 intervalos (RF19), descarte (RF20) e menor contagem (RF42), com tempo e pico de memória das réplicas."""
+    contagens = contagens_por_semente(teste[teste["modelo"].isin(modelos)], estado)
+    tracemalloc.start()
+    relogio = time.perf_counter()
+    tabela_intervalos, replicas = intervalo.intervalos(contagens, valores)
+    segundos = time.perf_counter() - relogio
+    pico = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    ordem = {modelo: i for i, modelo in enumerate(modelos)}  # a ordem da tabela da medida
+    tabela_intervalos = tabela_intervalos.sort_values("modelo", key=lambda c: c.map(ordem), kind="stable")
+    replicas = replicas.sort_values("modelo", key=lambda c: c.map(ordem), kind="stable").reset_index(drop=True)
+    tabela_intervalos = tabela_intervalos.reset_index(drop=True)
+    for modelo, medida, estimada in tabela_intervalos[["modelo", "medida", "estimativa"]].itertuples(index=False):
+        conferida = medida_do_modelo(teste[teste["modelo"] == modelo], estado)[medida]
+        if abs(conferida - estimada) > intervalo.TOLERANCIA_T10C:
+            raise RuntimeError(
+                f"{modelo} {medida}: estimativa das contagens {estimada!r} difere da medida {conferida!r}"
+            )
+    q_inf, q_sup = intervalo.nivel(valores)
+    extras = {
+        "fase": 3,
+        "intervalos_md": f"```\n{tabela_intervalos.to_string(index=False)}\n```",
+        "replicas_md": f"```\n{replicas.to_string(index=False)}\n```",
+        "intervalo_nivel": f"quantis {q_inf:.6f} e {q_sup:.6f} (alfa {valores['intervalo']['alfa_familiar']} / "
+        f"(2 x {valores['intervalo']['m']}))",
+        "intervalo_execucao": f"{segundos:.1f} s; pico de memória rastreado {pico / 2**20:.1f} MiB; lotes de "
+        f"{intervalo.LOTE} réplicas",
+    }
+    return tabela_intervalos, replicas, extras
+
+
+def fase_3_medida(origem: Path) -> None:
+    """`--fase 3 --medida <pasta>`: etapa B com os intervalos, a partir da etapa A registrada da Fase 2 (pacote 10).
+
+    Mesmas guardas do `--fase 2 --medida`: *commit* limpo, *tag* do manifesto e origem conferida contra a linha da etapa
+    A em `execucoes.tsv`. Grava em `saidas/fase3-medida-<início>-<commit>/`, nunca na pasta de origem.
+    """
+    commit = commit_limpo()
+    conferir_tag_do_manifesto(TAG_MANIFESTO)
+    valores = manifesto.carregar()
+    intervalo.conferir_versao_do_gerador(valores)  # crítica do pacote 10, A2
+    origem = conferir_origem_da_etapa_b(Path(origem).resolve())
+    saida = SAIDAS / f"fase3-medida-{datetime.now().astimezone():%Y%m%dT%H%M%S}-{commit}"
+    comando = f"python -m avaliacao --fase 3 --medida {_relativo(origem)}"
+    etapa_b_fase_2(origem, saida, valores, commit, comando, fase=3)
 
 
 def fase_2_medida(origem: Path) -> None:
@@ -515,18 +595,29 @@ def selecao_da_fase_2() -> None:
 
 def main(argumentos: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m avaliacao", description="Avaliação do TCC (comando único).")
-    parser.add_argument("--fase", type=int, choices=[1, 2], required=True, help="a fase 3 entra nos pacotes 10 a 15")
+    parser.add_argument(
+        "--fase", type=int, choices=[1, 2, 3], required=True, help="fase 3: só com --medida (pacotes 10 a 14)"
+    )
     parser.add_argument("--ate-selecao", action="store_true", help="para depois da escolha, sem ler 2015+")
     parser.add_argument(
-        "--medida", type=Path, metavar="PASTA", help="fase 2: só a etapa B, a partir da etapa A registrada em PASTA"
+        "--medida",
+        type=Path,
+        metavar="PASTA",
+        help="fases 2 e 3: só a etapa B, a partir da etapa A registrada da Fase 2 em PASTA",
     )
     lidos = parser.parse_args(argumentos)
-    if lidos.medida is not None and (lidos.fase != 2 or lidos.ate_selecao):
-        parser.error("--medida só vale com --fase 2 e sem --ate-selecao")
+    if lidos.medida is not None and (lidos.fase == 1 or lidos.ate_selecao):
+        parser.error("--medida só vale com --fase 2 ou 3 e sem --ate-selecao")
+    if lidos.fase == 3 and lidos.medida is None:
+        parser.error(
+            "--fase 3 exige --medida PASTA (etapa A registrada da Fase 2); a execução congelada é do pacote 15"
+        )
     if lidos.fase == 1:
         fase_1(lidos.ate_selecao)
-    else:
+    elif lidos.fase == 2:
         fase_2(lidos.ate_selecao, lidos.medida)
+    else:
+        fase_3(lidos.medida)
 
 
 if __name__ == "__main__":
