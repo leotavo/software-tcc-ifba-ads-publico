@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import pandas as pd
 import pytest
+from apoio_reproducao import etapa_b_em_outro_processo, sem_tempos, somas
 from test_medida import _discriminante
 
 import avaliacao.__main__ as comando
@@ -505,7 +506,7 @@ def test_pacote_12_passo_4_no_comando_pela_tabela_de_retiradas(fase_2_registrada
 
     def logistica_equivalente(contagens, valores_, **kwargs):
         tabela, replicas = intervalos_originais(contagens, valores_, **kwargs)
-        if kwargs.get("segmentos") is None:  # só o intervalo completo
+        if kwargs.get("segmentos") is None and contagens["modelo"].nunique() > 1:  # só o completo, sem o T9
             for medida, par in {"ab_alta": (0.55, 0.65), "d": (-0.05, 0.05)}.items():
                 tabela.loc[
                     (tabela["modelo"] == "logistica") & (tabela["medida"] == medida), ["inferior", "superior"]
@@ -568,7 +569,7 @@ def test_a5_retirada_ignorada_no_comando_chega_a_desfechos_e_a_celula(fase_2_reg
 
     def logistica_equivalente(contagens, valores_, **kwargs):
         tabela, replicas = intervalos_originais(contagens, valores_, **kwargs)
-        if kwargs.get("segmentos") is None:  # só o intervalo completo
+        if kwargs.get("segmentos") is None and contagens["modelo"].nunique() > 1:  # só o completo, sem o T9
             for medida, par in {"ab_alta": (0.55, 0.65), "ab_baixa": (0.45, 0.6), "d": (-0.05, 0.05)}.items():
                 alvo = (tabela["modelo"] == "logistica") & (tabela["medida"] == medida)
                 tabela.loc[alvo, ["inferior", "superior"]] = par
@@ -638,13 +639,14 @@ def test_pacote_11_tipo_de_dia_sem_uma_classe_da_nao_estimavel_de_ponta_a_ponta(
     (fase_3,) = saida.parent.glob("fase3-medida-*")
     tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False).set_index("modelo")
     nomes = valores["desfecho"]["desfechos"]
-    assert tabela.loc["logistica", "desfecho"] == nomes[0]
+    assert tabela.loc["logistica", "desfecho"].split(" [T9")[0] == nomes[0]  # o T9 destes dados pode marcar
     assert tabela.loc["logistica", "ab_baixa"] == "" and tabela.loc["logistica", "intervalo_d"] == "nan;nan"
     assert tabela.loc["logistica", "descarte"] == 1.0 and int(tabela.loc["logistica", "ativo_dias_baixa"]) > 0
     assert float(tabela.loc["logistica", "taxa_base_baixa"]) == 0.0  # A6
     verificacoes = pd.read_csv(fase_3 / "verificacoes.csv", keep_default_na=False)
     assert (verificacoes.loc[verificacoes["verificacao"] == "RF39", "nota"].str.contains("indefinida")).any()
-    assert (tabela.drop(index="logistica")["desfecho"] != nomes[0]).all()  # os outros três seguem a regra
+    sem_marca = tabela.drop(index="logistica")["desfecho"].str.split(" [T9", regex=False).str[0]
+    assert (sem_marca != nomes[0]).all()  # os outros três seguem a regra
     desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False).set_index("modelo")
     assert desfechos.loc["logistica", "passo"] == 1 and "baixa com rótulos [0]" in desfechos.loc["logistica", "motivo"]
     assert "Desfecho (RF22, RF36)" in (fase_3 / "relatorio-execucao.md").read_text("utf-8")
@@ -726,3 +728,129 @@ def test_a1_fase_3_para_antes_de_ler_a_origem_sem_commit_limpo_tag_ou_numpy_do_m
     with pytest.raises(RuntimeError, match="falha plantada"):
         comando.main(["--fase", "3", "--medida", str(saida)])
     assert lidas == [] and len(registros) == linhas and not list(saida.parent.glob("fase3-medida-*"))
+
+
+def _fase_3_pequena(monkeypatch):
+    valores = comando.manifesto.carregar()
+    valores["intervalo"]["B"] = 100
+    valores["intervalo"]["blocos"] = 5
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    return valores
+
+
+@pytest.mark.rf("RF31", "RF29", "RF16")
+def test_pacote_13_fase_3_publica_o_t9_no_csv_no_relatorio_e_na_saida(fase_2_registrada, monkeypatch, capsys):
+    _, _, saida = fase_2_registrada
+    _fase_3_pequena(monkeypatch)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    t9 = pd.read_csv(fase_3 / "t9.csv", keep_default_na=False, dtype=str)
+    assert list(t9["medida"]) == ["ab_alta", "ab_baixa", "d"] and set(t9["ativo"]) == {"LREN3"}
+    assert set(t9["modelo"]) == {"logistica"} and set(t9["B"]) == {"100"} and set(t9["blocos_permuta"]) == {"10"}
+    assert set(t9["contem_referencia"]) <= {"sim", "nao"} and set(t9["sorteios_nulo"]) == {"1000"}
+    resultado = "passou" if (t9.loc[t9["no_criterio"] == "sim", "contem_referencia"] == "sim").all() else "falhou"
+    assert set(t9["resultado"]) == {resultado}  # crítica do pacote 13, A4
+    relatorio = (fase_3 / "relatorio-execucao.md").read_text("utf-8")
+    assert "## T9: centragem da máquina de medida (RF31)" in relatorio
+    assert f"**Resultado: {resultado}.**" in relatorio and "T9" not in " ".join(comando.FORA_FASE_3)
+    assert "Centro do nulo" in relatorio and "1000 sorteios" in relatorio and "Resolução" in relatorio  # A1, A2
+    assert relatorio.index("## T9") < relatorio.index("## Teste de estabilidade")
+    assert "t9.csv" in (fase_3 / "SHA256SUMS").read_text("utf-8")
+    assert f"T9 (LREN3 x logistica, rótulos permutados em blocos): {resultado}" in capsys.readouterr().out
+    tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False)
+    marca = comando.centragem.MARCAS.get(resultado, "")
+    assert all(celula.endswith(marca) for celula in tabela["desfecho"])
+    assert tabela["desfecho"].str.contains("[T9", regex=False).any() == (resultado != "passou")
+
+
+@pytest.mark.rf("RF31", "RF16")
+@pytest.mark.parametrize("resultado", ["falhou", "nao avaliavel"])
+def test_pacote_13_t9_que_falha_nao_para_a_etapa_b_e_marca_a_tabela(fase_2_registrada, monkeypatch, resultado):
+    """T9 não é teste de vazamento (RNF2 não se aplica): a falha fica registrada, a célula do desfecho de cada modelo
+    leva a marca (crítica do pacote 13, A4) e a etapa B segue; `desfechos.csv` não muda."""
+    _, registros, saida = fase_2_registrada
+    _fase_3_pequena(monkeypatch)
+    original = comando.centragem.t9
+
+    def t9_forcado(*args, **kwargs):
+        tabela, _ = original(*args, **kwargs)
+        return tabela.assign(resultado=resultado), resultado
+
+    monkeypatch.setattr(comando.centragem, "t9", t9_forcado)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    assert f"**Resultado: {resultado}.**" in (fase_3 / "relatorio-execucao.md").read_text("utf-8")
+    tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False).set_index("modelo")
+    desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False).set_index("modelo")
+    for modelo in tabela.index:
+        assert tabela.loc[modelo, "desfecho"].endswith(comando.centragem.MARCAS[resultado])
+        assert "T9" not in desfechos.loc[modelo, "desfecho"]
+    assert set(pd.read_csv(fase_3 / "t9.csv", keep_default_na=False)["resultado"]) == {resultado}
+    assert registros[-1]["comando"].startswith("python -m avaliacao --fase 3")
+
+
+@pytest.mark.rf("RF31")
+def test_pacote_13_t9_roda_antes_dos_intervalos(fase_2_registrada, monkeypatch):
+    """Crítica do pacote 13, A5: um T9 que não roda para a etapa B antes dos 12 intervalos e das retiradas."""
+    _, registros, saida = fase_2_registrada
+    linhas = len(registros)
+    _fase_3_pequena(monkeypatch)
+    chamados = []
+    monkeypatch.setattr(comando.intervalo, "intervalos", lambda *a, **k: chamados.append("intervalos"))
+
+    def t9_que_para(*args, **kwargs):
+        raise ValueError("T9: nenhuma previsão (plantado)")
+
+    monkeypatch.setattr(comando.centragem, "t9", t9_que_para)
+    with pytest.raises(ValueError, match="plantado"):
+        comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    assert chamados == [] and not list(fase_3.iterdir()) and len(registros) == linhas
+
+
+@pytest.mark.rf("RF31")
+def test_pacote_13_fase_3_para_antes_de_ler_a_origem_se_o_t9_do_manifesto_mudar(fase_2_registrada, monkeypatch):
+    _, registros, saida = fase_2_registrada
+    linhas = len(registros)
+    valores = comando.manifesto.carregar()
+    valores["t9"]["permuta"] = "rotulos do teste, um a um"
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    lidas = []
+    monkeypatch.setattr(comando, "conferir_origem_da_etapa_b", lambda pasta: lidas.append(pasta) or pasta)
+    with pytest.raises(ValueError, match=r"\[t9\] permuta"):
+        comando.main(["--fase", "3", "--medida", str(saida)])
+    assert lidas == [] and len(registros) == linhas and not list(saida.parent.glob("fase3-medida-*"))
+
+
+@pytest.mark.rf("RNF1", "RF35")
+def test_pacote_13_reproducao_duas_execucoes_da_fase_3_dao_os_mesmos_arquivos(fase_2_registrada, monkeypatch):
+    """RNF1, no comando: duas execuções da etapa B, a mesma semente, os mesmos números. Fora o relatório, que traz
+    horários, durações e memória, todo arquivo é igual byte a byte; o relatório, igual sem esses campos."""
+    _, _, saida = fase_2_registrada
+    _fase_3_pequena(monkeypatch)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (primeira,) = saida.parent.glob("fase3-medida-*")
+    primeira = primeira.rename(saida.parent / "primeira")  # a pasta leva o segundo do início no nome
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (segunda,) = saida.parent.glob("fase3-medida-*")
+    a, b = somas(primeira), somas(segunda)
+    assert set(a) == set(b) and {"t9.csv", "intervalos.csv", "retiradas.csv", "desfechos.csv"} <= set(a)
+    assert {nome for nome in a if a[nome] != b[nome]} <= {"relatorio-execucao.md"}
+    relatorios = [sem_tempos((p / "relatorio-execucao.md").read_text("utf-8")) for p in (primeira, segunda)]
+    assert relatorios[0] == relatorios[1]
+
+
+@pytest.mark.rf("RNF1", "RF35")
+def test_pacote_13_reproducao_em_dois_processos_com_hash_seed_diferente(fase_2_registrada, tmp_path):
+    """Crítica do pacote 13, A3: a etapa B da Fase 3 em dois processos Python novos, com `PYTHONHASHSEED` 1 e 2, grava
+    os mesmos arquivos, salvo o relatório (igual sem horários, durações e memória)."""
+    _, _, origem = fase_2_registrada
+    ajustes = {"intervalo": {"B": 100, "blocos": 5}}
+    pastas = [tmp_path / "processo-1", tmp_path / "processo-2"]
+    for semente_hash, pasta in enumerate(pastas, start=1):
+        etapa_b_em_outro_processo(origem, pasta, tmp_path / "registro.tsv", ajustes, semente_hash)
+    a, b = somas(pastas[0]), somas(pastas[1])
+    assert set(a) == set(b) and "t9.csv" in a
+    assert {nome for nome in a if a[nome] != b[nome]} <= {"relatorio-execucao.md"}
+    relatorios = [sem_tempos((p / "relatorio-execucao.md").read_text("utf-8")) for p in pastas]
+    assert relatorios[0] == relatorios[1]

@@ -242,7 +242,7 @@ com a AUC dos modelos (RF40).
 **Medição de tempo e persistência** (fora do produto): `python tests/ouro/medicao_tempo.py --registrar` grava
 `tests/ouro/medicao-tempo.txt` e `tests/ouro/persistencia-acertos.txt`, e uma linha em `execucoes.tsv`.
 
-## Comando da Fase 3 (pacotes 10 a 12): os 12 intervalos por blocos de datas, o teste de estabilidade e o desfecho
+## Comando da Fase 3 (pacotes 10 a 13): os 12 intervalos por blocos de datas, o teste de estabilidade, o desfecho e o T9
 
 ```bash
 python -m avaliacao --fase 3 --medida saidas/fase2-<início>-<commit>
@@ -253,7 +253,7 @@ limpo, *tag*, pasta conferida contra `execucoes.tsv`), e grava em `saidas/fase3-
 etapa B da Fase 2 grava, mais `intervalos.csv` (RF19: 4 modelos × AB-alta, AB-baixa e *d*), `replicas.csv` (RF20 e RF42:
 réplicas descartadas, taxa de descarte, menor contagem de cada célula tipo de dia × classe nas réplicas, e a maior
 diferença entre a média das AB por semente e a razão das somas), `retiradas.csv` (RF21, RF37: as 11 retiradas de cada
-modelo), `desfechos.csv` (RF22, RF36: desfecho, passo que
+modelo), `t9.csv` (RF31: o T9, centragem da medida), `desfechos.csv` (RF22, RF36: desfecho, passo que
 decidiu, categoria e direção de *d*, estabilidade, motivo e limites publicados) e as colunas de intervalo, descarte e
 desfecho da tabela da medida preenchidas. Na tabela, os intervalos saem em pontos percentuais com duas casas
 (`inferior;superior`), o mesmo `Decimal` que a regra compara; em `intervalos.csv`, em fração e sem arredondar.
@@ -304,6 +304,65 @@ testes `test_pacote_12_*` e `test_a5_*` no comando (retirada ignorada até a cé
 ler a origem) e `tests/ouro/test_estabilidade_real.py`. As 11 retiradas com B = 100.000 custam cerca de 9 min nas
 previsões reais (43 a 68 s cada, medido na crítica do pacote 12).
 
+**T9: centragem da máquina de medida (`centragem.py`, `[t9]` do manifesto; RF31; pacote 13).** Confere que, sem
+informação, o intervalo da acurácia balanceada contém 50%; não é teste de vazamento (T3 a T8). Nas previsões de LREN3 ×
+logística da etapa A, os rótulos do teste são permutados em blocos de 10 datas seguidas dentro de cada janela (o último
+bloco truncado): a ordem dos blocos é sorteada com `numpy.random.default_rng(0)`, um gerador só do T9, consumido janela
+a janela, com as janelas na ordem do tempo; previsão, escore e tipo de dia ficam com a data. A permutação preserva a
+janela, o número de "sobe" de cada janela e a ordem dentro de cada bloco. O gerador é uma instância só do T9; como a
+semente é a mesma do `[intervalo]` (0), a sequência de bits é a mesma, e só a primeira réplica do intervalo pode
+compartilhar bits com a permutação (efeito medido menor que 1e-5 ponto percentual; crítica do pacote 13, A6). Sobre
+essas previsões roda a mesma máquina dos 12 intervalos (bloco, B, quantis e semente do `[intervalo]`). **Critério
+(escolha deste pacote para "o intervalo da AB"):** passa se os intervalos de AB-alta e de AB-baixa contêm 50%, pelo valor
+publicado, como na regra do desfecho (o limite inferior publicado não passa de 50,00 e o superior não fica abaixo dele);
+o intervalo de *d* sai como leitura, frente a 0.
+
+**Centro do nulo (decisão do autor de 09/11, crítica do pacote 13, A1).** A permutação dentro da janela guarda a taxa de
+"sobe" de cada janela; a associação entre janelas da taxa de "sobe" com a taxa prevista fica no nulo, e o centro dele
+pode não ser 50% (nas previsões reais, a crítica mediu cerca de 2 pontos abaixo de 50 na AB-alta). Por isso o T9 publica
+a média das AB das previsões permutadas em 1.000 sorteios da mesma permutação, com um gerador novo na mesma semente (só
+estimativas, sem intervalo; o primeiro sorteio é o do T9). O resultado do T9 é o do primeiro sorteio; outro sorteio pode
+dar outro resultado. O critério não muda; os 1.000 sorteios são escolha deste pacote, fora do manifesto, e não decidem
+nada. **Resolução (A2):** por medida, a folga de cada limite publicado até a referência (`folga_inferior_pp`,
+`folga_superior_pp`): um viés da máquina para cima maior que a folga inferior, ou para baixo maior que a superior, faria o
+intervalo excluir a referência; menores passam. O T9 roda num ativo só, com intervalos mais largos que os dos sete
+ativos.
+
+Se o T9 falhar, a etapa B não para: `t9.csv` (coluna `resultado`), o relatório e a saída do comando dizem "falhou", e a
+célula do desfecho de cada modelo na tabela da medida leva " [T9: falhou]" (" [T9: não avaliável]" sem limites);
+`desfechos.csv` não muda (crítica do pacote 13, A4). O T9 roda antes dos 12 intervalos (1 a 3 s): um T9 que não roda
+para a etapa B antes do resto (A5). A Fase 3 para, antes de ler a origem, se `[t9] criterio` ou `permuta` não forem os
+textos implementados, se o ativo não estiver no manifesto, se o modelo não estiver na grade ou tiver sementes de treino,
+se o bloco não for inteiro positivo, se a semente não for inteira não negativa ou se o gerador do `[intervalo]` não for o
+implementado. `t9.csv` traz, por medida, a estimativa e os limites em fração (sem arredondar), os limites publicados em
+pontos, a referência (50 nas AB, 0 em *d*), se a contém, se entra no critério, o resultado, as folgas, o centro do nulo e
+os sorteios, réplicas válidas e descarte. Testes: `tests/test_centragem.py` (permutação refeita no teste, sem as funções
+do produto, também com a entrada embaralhada e janelas cujo nome não segue o tempo; o bloco truncado inteiro e na ordem;
+só o rótulo muda e nenhum cruza a janela; a mesma máquina do intervalo e a taxa de descarte dela; a semente do T9, e não
+a do intervalo; centro do nulo refeito no teste, com o primeiro sorteio igual ao do T9, e deslocado por associação
+entre janelas; folgas; máquina plantada com +6 pontos e acurácia simples no lugar da AB, que falham; fronteira pelo
+valor publicado; *d* fora do critério; "nao avaliavel"; filtros e guardas), os `test_pacote_13_*` no comando e
+`tests/ouro/test_reproducao_real.py`.
+
+**Reprodução (RNF1; pacote 13).** O mesmo comando, com a mesma etapa A, o mesmo *commit* e as versões de `[versoes]`, dá
+os mesmos números: duas execuções da etapa B gravam os mesmos arquivos, byte a byte, salvo `relatorio-execucao.md`, que
+traz horários, duração, segundos e memória. Para conferir uma reprodução, compare os `SHA256SUMS` das duas pastas: só a
+linha do relatório difere.
+
+```bash
+diff saidas/fase3-medida-<a>/SHA256SUMS saidas/fase3-medida-<b>/SHA256SUMS
+```
+
+Testes (`tests/apoio_reproducao.py` para o apoio): `test_pacote_13_reproducao_*` (duas execuções no comando, no mesmo
+processo; e duas em processos Python novos, com `PYTHONHASHSEED` 1 e 2, crítica do pacote 13, A3; dados sintéticos; o
+relatório igual sem horários, durações e memória) e, em `tests/ouro/test_reproducao_real.py`, duas execuções da etapa B
+da Fase 3 em dois processos, sobre a etapa A registrada, com B = 1.000 (plano, §2), mais a conferência byte a byte,
+contra a execução registrada da Fase 3, dos arquivos que não dependem do B (tabela por ativo, nota de precisão e
+*recall*, AB por janela e verificações). Os 12 intervalos com B = 100.000 já são conferidos número a número em
+`tests/ouro/test_estabilidade_real.py`. **Fora da reprodução testada:** a etapa A (treino; há testes de partes dela,
+como a RF bit a bit e o GB com o número de *threads*), os dados da B3, outra máquina e os arquivos com B = 100.000 além
+dos 12 intervalos; a execução congelada completa se repete uma vez, com comparação dos `SHA256SUMS`, no pacote 15.
+
 Testes (`tests/test_intervalo.py`): T10b (blocos contíguos, só o último truncado, inícios de 0 a n − 10; réplica pelas
 somas igual à recontagem nas linhas das datas sorteadas, com os sete ativos de cada data), T10 (percentil de Bonferroni
 das réplicas do gerador do manifesto; reprodução independente do lote; descarte contado contra a força bruta), T10c (caso
@@ -338,7 +397,7 @@ comando, os testes `test_pacote_11_*` e `test_a4_sem_intervalo_*`.
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
 | R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014; medida, escolha de C, tabela de uma linha, relatório e comando único (falta a execução sobre as 22 janelas, depois da *tag* do manifesto) |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | em curso: eventos dos sete ativos (pacote 6), painel conjunto e validações (pacote 7), quatro modelos, sementes, seleção das 12 tentativas e medição de tempo (pacote 8); 22 janelas dos quatro modelos, linha de base, tabela da medida sem intervalo, tabela por ativo, nota, AB por janela e verificações (pacote 9) |
-| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12) |
+| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12); T9 e reprodução (pacote 13) |
 
 ## Glossário
 
