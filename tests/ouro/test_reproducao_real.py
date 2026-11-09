@@ -4,19 +4,25 @@ T9 (RF31) com a máquina e o nível do estudo, B = 100.000, e o centro do nulo p
 a semente do manifesto, os intervalos de AB-alta e de AB-baixa das previsões permutadas da LREN3 x logística contêm 50%.
 Esse "passou" é o do primeiro sorteio da permutação; outro sorteio pode dar outro resultado (A1). Reprodução (RNF1):
 duas execuções da etapa B da Fase 3 em dois processos Python, com `PYTHONHASHSEED` diferentes (A3) e B = 1.000 (plano,
-§2: "a reprodução roda em B = 1.000"), dão os mesmos arquivos, salvo o relatório; os arquivos que não dependem do B são
-iguais, byte a byte, aos da execução registrada da Fase 3. A congelada completa (B = 100.000) se repete no pacote 15.
+§2: "a reprodução roda em B = 1.000") dão os mesmos arquivos, salvo o relatório; os arquivos que não dependem do B são
+iguais, byte a byte, aos da execução registrada da Fase 3. `verificacoes.csv` (crítica do pacote 14, A1) se confere
+por partes: começa com os bytes do registrado (as linhas da Fase 2), e as linhas do RF25 e dos episódios, que não
+dependem do B, são as calculadas direto; as do RF26 com os intervalos dependem do B. A congelada completa
+(B = 100.000) se repete no pacote 15.
 """
 
+import math
+
+import pandas as pd
 import pytest
 from apoio_reproducao import etapa_b_em_outro_processo, sem_tempos, somas
 
 import avaliacao.__main__ as comando
-from avaliacao import centragem, manifesto
+from avaliacao import centragem, manifesto, sensibilidade
 
 ORIGEM = manifesto.RAIZ / "saidas" / "fase2-20261108T120438-084def3"  # etapa A registrada (execucoes.tsv)
 REGISTRADA = manifesto.RAIZ / "saidas" / "fase3-medida-20261109T144656-9624b92"  # Fase 3 registrada, B = 100.000
-SEM_B = ("tabela-por-ativo.csv", "nota-precisao-recall.csv", "ab-por-janela.csv", "verificacoes.csv")
+SEM_B = ("tabela-por-ativo.csv", "nota-precisao-recall.csv", "ab-por-janela.csv")  # verificacoes.csv: por partes
 
 
 @pytest.fixture(scope="module")
@@ -47,5 +53,25 @@ def test_duas_execucoes_da_fase_3_em_dois_processos_com_b_de_reproducao(teste, t
     relatorios = [sem_tempos((p / "relatorio-execucao.md").read_text("utf-8")) for p in pastas]
     assert relatorios[0] == relatorios[1]
     registrada = somas(REGISTRADA)
-    for nome in SEM_B:  # não dependem do B nem do código dos pacotes 10 a 13
+    for nome in SEM_B:  # não dependem do B nem do código dos pacotes 10 a 14
         assert a[nome] == registrada[nome], nome
+    _verificacoes_por_partes(pastas[0] / "verificacoes.csv", teste)
+
+
+def _texto(valor) -> str:
+    return "" if isinstance(valor, float) and math.isnan(valor) else str(valor)
+
+
+def _verificacoes_por_partes(caminho, teste) -> None:
+    """Crítica do pacote 14, A1: as linhas da Fase 2 são as do registrado, byte a byte; as do RF25 e dos episódios, que
+    não dependem do B, são as calculadas direto pelas funções do pacote 14."""
+    valores = manifesto.carregar()
+    assert caminho.read_bytes().startswith((REGISTRADA / "verificacoes.csv").read_bytes())
+    lido = pd.read_csv(caminho, keep_default_na=False, dtype=str)
+    rf25 = lido[lido["verificacao"] == "RF25"].reset_index(drop=True)
+    esperado = sensibilidade.regras_alternativas(teste, valores)
+    assert list(rf25["medida"]) == list(esperado["medida"]) and list(rf25["nota"]) == list(esperado["nota"])
+    assert list(rf25["valor"]) == [_texto(v) for v in esperado["valor"]]
+    episodios = lido[(lido["verificacao"] == "RF26") & (lido["medida"] == "episodios")].set_index("estado")["valor"]
+    direto = sensibilidade.episodios(teste, "estado_200", valores).set_index("estado")["episodios"]
+    assert episodios.astype(int).to_dict() == direto.to_dict()

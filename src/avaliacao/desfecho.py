@@ -91,7 +91,7 @@ def publicado(x) -> Decimal:
     return (Decimal(repr(valor)) * 100).quantize(DUAS_CASAS, rounding=ROUND_HALF_EVEN)
 
 
-def _impresso(valor: Decimal) -> str:
+def impresso(valor: Decimal) -> str:
     """O `Decimal` publicado como texto; "-0.00" sai "0.00" (mesmo valor; crítica do pacote 11, A5)."""
     return str(abs(valor)) if valor == 0 else str(valor)
 
@@ -143,7 +143,7 @@ def decidir(
         motivo = "fora do texto: intervalo sem limites (todas as réplicas descartadas), com as duas classes no teste"
         return {**linha, "desfecho": nomes[NAO_ESTIMAVEL], "passo": SEM_INTERVALO, "motivo": motivo}
     pub = {medida: (publicado(inf), publicado(sup)) for medida, (inf, sup) in limites.items()}
-    linha.update({f"{m}_publicado": f"{_impresso(inf)};{_impresso(sup)}" for m, (inf, sup) in pub.items()})
+    linha.update({f"{m}_publicado": f"{impresso(inf)};{impresso(sup)}" for m, (inf, sup) in pub.items()})
     acaso = _ponto(valores["desfecho"]["acaso"])
     if not (pub[f"ab_{ALTA}"][0] > acaso or pub[f"ab_{BAIXA}"][0] > acaso):
         return {**linha, "desfecho": nomes[NAO_DEMONSTRADO], "passo": "2"}
@@ -233,7 +233,7 @@ def limites_publicados(inferior, superior) -> str:
     """`inferior;superior` como a tabela imprime: o mesmo `Decimal` que a decisão compara; `nan;nan` sem limites."""
     if math.isnan(float(inferior)) or math.isnan(float(superior)):
         return "nan;nan"
-    return f"{_impresso(publicado(inferior))};{_impresso(publicado(superior))}"
+    return f"{impresso(publicado(inferior))};{impresso(publicado(superior))}"
 
 
 def colunas_da_tabela(
@@ -284,15 +284,15 @@ def retiradas_com_categoria(
         )
         if par_completo is not None:
             extra["categoria_completo"] = categoria_de_d(*par_completo, valores)
-            extra["largura_completo_pp"] = _impresso(par_completo[1] - par_completo[0])
+            extra["largura_completo_pp"] = impresso(par_completo[1] - par_completo[0])
         par = _par_publicado(linha["inferior_d"], linha["superior_d"]) if linha["situacao"] == VALIDA else None
         if par is not None:
             largura = par[1] - par[0]
             extra.update(
                 {
-                    "d_publicado": f"{_impresso(par[0])};{_impresso(par[1])}",
+                    "d_publicado": f"{impresso(par[0])};{impresso(par[1])}",
                     "categoria_d": categoria_de_d(*par, valores),
-                    "largura_pp": _impresso(largura),
+                    "largura_pp": impresso(largura),
                 }
             )
             if par_completo is not None:

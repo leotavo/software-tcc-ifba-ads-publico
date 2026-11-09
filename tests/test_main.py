@@ -5,6 +5,7 @@ de verdade sobre previsões sintéticas em que três regras diferentes dariam tr
 """
 
 import hashlib
+import re
 from decimal import Decimal
 
 import pandas as pd
@@ -236,6 +237,11 @@ def _teste_dos_quatro():
     valor = {"logistica": 0.1, "arvore": 3, "random_forest": 10, "hist_gradient_boosting": 50}  # como no esquema real
     teste["valor"] = pd.Series([valor[m] for m in teste["modelo"]], dtype=object)
     teste["data"] = teste["data"].map(_espalhadas(sorted(teste["data"].unique())))
+    tipo = teste.groupby("data")["estado_200"].first()
+    para_baixa = tipo[tipo == "alta"].index[:3]  # pacote 14: a média de 100 leva três datas de alta para baixa
+    para_alta = tipo[tipo == "baixa"].index[-3:]  # e a de 250, três de baixa para alta
+    teste["estado_100"] = teste["estado_200"].mask(teste["data"].isin(para_baixa), "baixa")
+    teste["estado_250"] = teste["estado_200"].mask(teste["data"].isin(para_alta), "alta")
     fim_rotulo = (pd.to_datetime(teste["data"]) + pd.Timedelta(days=7)).dt.strftime("%Y-%m-%d")
     return teste.assign(fim_rotulo=fim_rotulo, eventos_sha256="e" * 64, proventos_sha256="p" * 64)
 
@@ -427,6 +433,7 @@ def test_pacote_10_fase_3_medida_acrescenta_os_intervalos_sem_mudar_as_tabelas_d
     valores = comando.manifesto.carregar()
     valores["intervalo"]["B"] = 300  # o comando lê o B do manifesto; aqui, menor para o teste
     valores["intervalo"]["blocos"] = 5  # e o tamanho do bloco (A6)
+    valores["intervalo"]["blocos_sensibilidade"] = 10  # pacote 14, A3
     monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
     comando.main(["--fase", "3", "--medida", str(saida)])
     (fase_3,) = saida.parent.glob("fase3-medida-*")
@@ -445,8 +452,10 @@ def test_pacote_10_fase_3_medida_acrescenta_os_intervalos_sem_mudar_as_tabelas_d
     assert desfechos.loc[por_d, "estabilidade"].str.contains("retiradas mud").all()
     assert (desfechos.loc[~por_d, "estabilidade"] == "").all()
     assert not tabela["desfecho"].str.contains(r"\[estabilidade").any()  # a marca do pacote 11 saiu
-    for nome in ("tabela-por-ativo.csv", "verificacoes.csv", "ab-por-janela.csv"):
+    for nome in ("tabela-por-ativo.csv", "ab-por-janela.csv"):
         assert (fase_3 / nome).read_bytes() == (saida / "medida" / nome).read_bytes()
+    # pacote 14: as linhas da Fase 2 ficam iguais, e as do RF25 e do RF26 vêm depois
+    assert (fase_3 / "verificacoes.csv").read_bytes().startswith((saida / "medida" / "verificacoes.csv").read_bytes())
     antes = pd.read_csv(saida / "medida" / "tabela-medida.csv", keep_default_na=False)
     pd.testing.assert_frame_equal(tabela[["modelo", "ab_alta", "d"]], antes[["modelo", "ab_alta", "d"]])
     relatorio = (fase_3 / "relatorio-execucao.md").read_text("utf-8")
@@ -463,6 +472,7 @@ def test_pacote_12_fase_3_publica_as_retiradas_e_o_passo_4_decide_pela_tabela(fa
     valores = comando.manifesto.carregar()
     valores["intervalo"]["B"] = 100
     valores["intervalo"]["blocos"] = 5
+    valores["intervalo"]["blocos_sensibilidade"] = 10  # pacote 14, A3
     monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
     comando.main(["--fase", "3", "--medida", str(saida)])
     (fase_3,) = saida.parent.glob("fase3-medida-*")
@@ -477,13 +487,17 @@ def test_pacote_12_fase_3_publica_as_retiradas_e_o_passo_4_decide_pela_tabela(fa
     assert set(retiradas.loc[~retiradas["ano_retirado"].isin(["2015", "2025"]), "segmentos"].str.count(r"\+")) == {1}
     desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False, dtype=str).set_index("modelo")
     tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False).set_index("modelo")
+    marcas = _marcas_esperadas(fase_3, valores)  # pacote 14: a nota dos blocos de sensibilidade, refeita (A3)
+    assert _muda_lida(fase_3) == {m: "sim" if marca else "nao" for m, marca in marcas.items()}
     for modelo in modelos:  # nos dados sintéticos, os quatro param no passo 2: as retiradas ficam como leitura
         parte = retiradas[retiradas["modelo"] == modelo]
         assert desfechos.loc[modelo, "passo"] == "2" and desfechos.loc[modelo, "estabilidade"] == ""
         inferior, superior = (Decimal(x) for x in desfechos.loc[modelo, "d_publicado"].split(";"))
         assert (parte["categoria_completo"] == comando.desfecho.categoria_de_d(inferior, superior, valores)).all()
         assert set(parte["muda_categoria"]) <= {"sim", "nao"} and (parte["categoria_d"] != "").all()
-        assert tabela.loc[modelo, "desfecho"] == desfechos.loc[modelo, "desfecho"]  # sem marca
+        assert (
+            tabela.loc[modelo, "desfecho"] == desfechos.loc[modelo, "desfecho"] + marcas[modelo]
+        )  # sem a da estabilidade
     relatorio = (fase_3 / "relatorio-execucao.md").read_text("utf-8")
     assert "Teste de estabilidade no tempo (RF21, RF37)" in relatorio and "para as 11 retiradas" in relatorio
     assert "com 4 datas depois delas" in relatorio  # blocos - 1 do manifesto, aqui 5 - 1 (A4)
@@ -501,6 +515,7 @@ def test_pacote_12_passo_4_no_comando_pela_tabela_de_retiradas(fase_2_registrada
     valores = comando.manifesto.carregar()
     valores["intervalo"]["B"] = 100
     valores["intervalo"]["blocos"] = 5
+    valores["intervalo"]["blocos_sensibilidade"] = 10  # pacote 14, A3
     monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
     intervalos_originais, retiradas_originais = comando.intervalo.intervalos, comando.intervalo.retiradas
 
@@ -557,6 +572,7 @@ def test_a5_retirada_ignorada_no_comando_chega_a_desfechos_e_a_celula(fase_2_reg
     valores = comando.manifesto.carregar()
     valores["intervalo"]["B"] = 100
     valores["intervalo"]["blocos"] = 5
+    valores["intervalo"]["blocos_sensibilidade"] = 10  # pacote 14, A3
     monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
     teste = comando._previsoes_lidas(saida / "previsoes-teste.csv")
     alta_fora_de_2018 = (
@@ -626,6 +642,7 @@ def test_pacote_11_tipo_de_dia_sem_uma_classe_da_nao_estimavel_de_ponta_a_ponta(
     valores = comando.manifesto.carregar()
     valores["intervalo"]["B"] = 200
     valores["intervalo"]["blocos"] = 5
+    valores["intervalo"]["blocos_sensibilidade"] = 10  # pacote 14, A3
     monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
     teste = comando._previsoes_lidas(saida / "previsoes-teste.csv")
     baixa_da_logistica = (teste["modelo"] == "logistica") & (teste["estado_200"] == "baixa")
@@ -661,6 +678,7 @@ def test_a4_sem_intervalo_com_as_classes_no_teste_da_passo_1b_no_comando(fase_2_
     valores = comando.manifesto.carregar()
     valores["intervalo"]["B"] = 100
     valores["intervalo"]["blocos"] = 5
+    valores["intervalo"]["blocos_sensibilidade"] = 10  # pacote 14, A3
     monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
     original = comando.intervalo.intervalos
 
@@ -730,10 +748,43 @@ def test_a1_fase_3_para_antes_de_ler_a_origem_sem_commit_limpo_tag_ou_numpy_do_m
     assert lidas == [] and len(registros) == linhas and not list(saida.parent.glob("fase3-medida-*"))
 
 
+def _marcas_esperadas(fase_3, valores) -> dict[str, str]:
+    """A marca do pacote 14 de cada modelo, refeita dos dois CSV de intervalos gravados: o desfecho dos passos 1 a 3,
+    com a direção, nos blocos principais e nos de sensibilidade (decisão do autor de 09/11, crítica do pacote 14,
+    A2)."""
+    blocos = valores["intervalo"]["blocos_sensibilidade"]
+    principal = pd.read_csv(fase_3 / "intervalos.csv", float_precision="round_trip")
+    sensibilidade_ = pd.read_csv(fase_3 / f"intervalos-blocos-{blocos}.csv", float_precision="round_trip")
+    desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False, dtype=str).set_index("modelo")
+    marcas = {}
+    for modelo in desfechos.index:
+        sem_classe = desfechos.loc[modelo, "motivo"] if desfechos.loc[modelo, "passo"] == "1" else ""
+        decisoes = []
+        for tabela in (principal, sensibilidade_):
+            parte = tabela[tabela["modelo"] == modelo].set_index("medida")
+            limites = {m: (parte.loc[m, "inferior"], parte.loc[m, "superior"]) for m in ("ab_alta", "ab_baixa", "d")}
+            decisoes.append(comando.desfecho.decidir(limites, valores, sem_classe=sem_classe))
+        antes, depois = decisoes
+        if (antes["desfecho"], antes["direcao"]) == (depois["desfecho"], depois["direcao"]):
+            marcas[modelo] = ""
+        else:
+            texto = f"{depois['desfecho']} ({depois['direcao']})" if depois["direcao"] else depois["desfecho"]
+            marcas[modelo] = f" [blocos de {blocos}: {texto}]"
+    return marcas
+
+
+def _muda_lida(fase_3) -> dict[str, str]:
+    """`muda_categoria` de cada modelo nas linhas do RF26 de `verificacoes.csv`."""
+    leituras = pd.read_csv(fase_3 / "verificacoes.csv", keep_default_na=False, dtype=str)
+    muda = leituras[(leituras["verificacao"] == "RF26") & (leituras["medida"] == "muda_categoria")]
+    return dict(zip(muda["modelo"], muda["valor"], strict=True))
+
+
 def _fase_3_pequena(monkeypatch):
     valores = comando.manifesto.carregar()
     valores["intervalo"]["B"] = 100
     valores["intervalo"]["blocos"] = 5
+    valores["intervalo"]["blocos_sensibilidade"] = 10  # pacote 14, A3
     monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
     return valores
 
@@ -834,7 +885,13 @@ def test_pacote_13_reproducao_duas_execucoes_da_fase_3_dao_os_mesmos_arquivos(fa
     comando.main(["--fase", "3", "--medida", str(saida)])
     (segunda,) = saida.parent.glob("fase3-medida-*")
     a, b = somas(primeira), somas(segunda)
-    assert set(a) == set(b) and {"t9.csv", "intervalos.csv", "retiradas.csv", "desfechos.csv"} <= set(a)
+    assert set(a) == set(b) and {
+        "t9.csv",
+        "intervalos.csv",
+        "retiradas.csv",
+        "desfechos.csv",
+        "intervalos-blocos-10.csv",
+    } <= set(a)
     assert {nome for nome in a if a[nome] != b[nome]} <= {"relatorio-execucao.md"}
     relatorios = [sem_tempos((p / "relatorio-execucao.md").read_text("utf-8")) for p in (primeira, segunda)]
     assert relatorios[0] == relatorios[1]
@@ -845,7 +902,7 @@ def test_pacote_13_reproducao_em_dois_processos_com_hash_seed_diferente(fase_2_r
     """Crítica do pacote 13, A3: a etapa B da Fase 3 em dois processos Python novos, com `PYTHONHASHSEED` 1 e 2, grava
     os mesmos arquivos, salvo o relatório (igual sem horários, durações e memória)."""
     _, _, origem = fase_2_registrada
-    ajustes = {"intervalo": {"B": 100, "blocos": 5}}
+    ajustes = {"intervalo": {"B": 100, "blocos": 5, "blocos_sensibilidade": 10}}
     pastas = [tmp_path / "processo-1", tmp_path / "processo-2"]
     for semente_hash, pasta in enumerate(pastas, start=1):
         etapa_b_em_outro_processo(origem, pasta, tmp_path / "registro.tsv", ajustes, semente_hash)
@@ -854,3 +911,169 @@ def test_pacote_13_reproducao_em_dois_processos_com_hash_seed_diferente(fase_2_r
     assert {nome for nome in a if a[nome] != b[nome]} <= {"relatorio-execucao.md"}
     relatorios = [sem_tempos((p / "relatorio-execucao.md").read_text("utf-8")) for p in pastas]
     assert relatorios[0] == relatorios[1]
+
+
+def _independente_d(teste: pd.DataFrame, modelo: str, coluna: str) -> float:
+    """d de um modelo sem sementes, contado à mão: AB = média do acerto nas duas classes de cada tipo de dia."""
+    parte = teste[teste["modelo"] == modelo]
+    ab = {}
+    for tipo in ("alta", "baixa"):
+        do_tipo = parte[parte[coluna] == tipo]
+        acertos = [(do_tipo.loc[do_tipo["rotulo"] == c, "previsao"] == c).mean() for c in (0, 1)]
+        ab[tipo] = sum(acertos) / 2
+    return ab["baixa"] - ab["alta"]
+
+
+def _episodios_a_mao(teste: pd.DataFrame) -> dict[str, int]:
+    tipos = teste.drop_duplicates("data").sort_values("data")["estado_200"].tolist()
+    contagem = {"alta": 0, "baixa": 0}
+    for i, tipo in enumerate(tipos):
+        if i == 0 or tipos[i - 1] != tipo:
+            contagem[tipo] += 1
+    return contagem
+
+
+@pytest.mark.rf("RF25", "RF26", "RF16", "RF29")
+def test_pacote_14_fase_3_publica_as_regras_alternativas_os_blocos_de_20_e_os_episodios(
+    fase_2_registrada, monkeypatch, capsys
+):
+    _, _, saida = fase_2_registrada
+    valores = _fase_3_pequena(monkeypatch)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    teste = comando._previsoes_lidas(saida / "previsoes-teste.csv")
+    leituras = pd.read_csv(fase_3 / "verificacoes.csv", keep_default_na=False, dtype=str)
+    rf25 = leituras[leituras["verificacao"] == "RF25"]
+    for modelo in ("logistica", "hist_gradient_boosting"):  # sem sementes: d contado à mão
+        for n in (100, 250):
+            linha = rf25[(rf25["modelo"] == modelo) & (rf25["medida"] == f"d_media_{n}")]
+            assert float(linha["valor"].iloc[0]) == pytest.approx(_independente_d(teste, modelo, f"estado_{n}"))
+    assert list(rf25.loc[rf25["medida"].str.startswith("datas_que_mudam"), "valor"]) == ["3", "3"]
+    blocos = pd.read_csv(fase_3 / "intervalos-blocos-10.csv")
+    assert len(blocos) == 12 and (blocos["blocos"] == 10).all() and (blocos["B"] == valores["intervalo"]["B"]).all()
+    assert list(dict.fromkeys(blocos["modelo"])) == ["logistica", "arvore", "random_forest", "hist_gradient_boosting"]
+    assert "intervalos-blocos-10.csv" in (fase_3 / "SHA256SUMS").read_text("utf-8")
+    rf26 = leituras[leituras["verificacao"] == "RF26"]
+    episodios = rf26[rf26["medida"] == "episodios"].set_index("estado")["valor"].astype(int).to_dict()
+    assert episodios == _episodios_a_mao(teste)
+    muda = rf26[rf26["medida"] == "muda_categoria"]
+    assert list(muda["modelo"]) == ["logistica", "arvore", "random_forest", "hist_gradient_boosting"]
+    tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False).set_index("modelo")
+    desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False).set_index("modelo")
+    marcas = _marcas_esperadas(fase_3, valores)
+    assert _muda_lida(fase_3) == {m: "sim" if marca else "nao" for m, marca in marcas.items()}
+    for modelo in tabela.index:  # a nota dos blocos vai na tabela, não em desfechos.csv
+        assert tabela.loc[modelo, "desfecho"].split(" [T9")[0] == desfechos.loc[modelo, "desfecho"] + marcas[modelo]
+    relatorio = (fase_3 / "relatorio-execucao.md").read_text("utf-8")
+    assert "## Verificações de sensibilidade, fora dos 12 intervalos (RF25, RF26)" in relatorio
+    assert "RF40, RF25, RF26)" in relatorio and "pacote 14" not in " ".join(comando.FORA_FASE_3)
+    assert relatorio.index("## Desfecho") < relatorio.index("## Verificações de sensibilidade")
+    secao = relatorio[relatorio.index("## Verificações de sensibilidade") :]
+    assert "largura_razao" in secao and "desfecho_passos_1_3_principal" in secao  # a tabela da comparação (V04)
+    cabecalho = r"estado +episodios +datas +maior +com_bloco +com_bloco_sensibilidade +longos"
+    assert re.search(cabecalho, secao)  # a tabela dos episódios, não só a prosa (V05; A7)
+    assert "Blocos de 10: " in capsys.readouterr().out
+
+
+@pytest.mark.rf("RF26", "RF16", "RF22", "RF31")
+@pytest.mark.parametrize("passo", ["2", "3"])
+def test_pacote_14_so_o_desfecho_dos_passos_1_a_3_marca_a_tabela(fase_2_registrada, monkeypatch, capsys, passo):
+    """Decisão do autor de 09/11 (crítica do pacote 14, A2). Blocos de 10 iguais aos de 5, salvo o d da logística, que
+    vai para baixo de -10. Com a logística no passo 2 nos dois (os dados sintéticos), a categoria de d muda, mas não há
+    nota; forçada ao passo 3 nos dois, o desfecho dos passos 1 a 3 vira "assimetria" e só ela leva a marca, antes da do
+    T9, que aqui falha (crítica do pacote 14, A3, N04)."""
+    _, _, saida = fase_2_registrada
+    valores = _fase_3_pequena(monkeypatch)
+    nomes, categorias = valores["desfecho"]["desfechos"], valores["estabilidade"]["categorias"]
+    original, original_t9 = comando.intervalo.intervalos, comando.centragem.t9
+
+    def blocos_iguais_salvo_logistica(contagens, valores_, **kwargs):
+        if kwargs.get("segmentos") is not None or contagens["modelo"].nunique() == 1:
+            return original(contagens, valores_, **kwargs)  # retiradas e T9 como saem
+        tabela, replicas = original(contagens, valores_, **{k: v for k, v in kwargs.items() if k != "blocos"})
+        logistica = tabela["modelo"] == "logistica"
+        if passo == "3":
+            for medida, par in {"ab_alta": (0.55, 0.65), "d": (-0.05, 0.05)}.items():
+                tabela.loc[logistica & (tabela["medida"] == medida), ["inferior", "superior"]] = par
+        if kwargs.get("blocos") == 10:
+            tabela.loc[logistica & (tabela["medida"] == "d"), ["inferior", "superior"]] = (-0.30, -0.20)
+            return tabela.assign(blocos=10), replicas.assign(blocos=10)
+        return tabela, replicas
+
+    def t9_que_falha(*args, **kwargs):
+        tabela, _ = original_t9(*args, **kwargs)
+        return tabela.assign(resultado="falhou"), "falhou"
+
+    monkeypatch.setattr(comando.intervalo, "intervalos", blocos_iguais_salvo_logistica)
+    monkeypatch.setattr(comando.centragem, "t9", t9_que_falha)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False).set_index("modelo")
+    desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False).set_index("modelo")
+    leituras = pd.read_csv(fase_3 / "verificacoes.csv", keep_default_na=False, dtype=str)
+    categoria = leituras[(leituras["medida"] == "categoria_d") & (leituras["modelo"] == "logistica")].iloc[0]
+    assert categoria["valor"] == categorias[0]  # a categoria de d muda nos dois casos; sai como leitura
+    marca_t9 = comando.centragem.MARCAS["falhou"]
+    saida_do_comando = capsys.readouterr().out
+    if passo == "2":
+        assert _muda_lida(fase_3) == dict.fromkeys(tabela.index, "nao")
+        for modelo in tabela.index:
+            assert tabela.loc[modelo, "desfecho"] == desfechos.loc[modelo, "desfecho"] + marca_t9
+        assert "Blocos de 10: nenhuma categoria muda" in saida_do_comando
+    else:
+        marca = f" [blocos de 10: {nomes[2]} ({categorias[0]})]"
+        assert _muda_lida(fase_3) == {"logistica": "sim", "arvore": "nao", "random_forest": "nao"} | {
+            "hist_gradient_boosting": "nao"
+        }
+        celula = tabela.loc["logistica", "desfecho"]
+        assert celula.startswith(desfechos.loc["logistica", "desfecho"]) and celula.endswith(marca + marca_t9)
+        for modelo in tabela.drop(index="logistica").index:
+            assert tabela.loc[modelo, "desfecho"] == desfechos.loc[modelo, "desfecho"] + marca_t9
+        assert "Blocos de 10: categoria muda em logistica" in saida_do_comando
+    assert not desfechos["desfecho"].str.contains("blocos de", regex=False).any()  # o desfecho segue os blocos de 5
+
+
+@pytest.mark.rf("RF25", "RF26")
+def test_pacote_14_fase_3_para_antes_de_ler_a_origem_se_as_verificacoes_do_manifesto_mudarem(
+    fase_2_registrada, monkeypatch
+):
+    _, registros, saida = fase_2_registrada
+    linhas = len(registros)
+    valores = comando.manifesto.carregar()
+    valores["intervalo"]["blocos_sensibilidade"] = valores["intervalo"]["blocos"]
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    lidas = []
+    monkeypatch.setattr(comando, "conferir_origem_da_etapa_b", lambda pasta: lidas.append(pasta) or pasta)
+    with pytest.raises(ValueError, match=r"\[intervalo\] blocos_sensibilidade"):
+        comando.main(["--fase", "3", "--medida", str(saida)])
+    assert lidas == [] and len(registros) == linhas and not list(saida.parent.glob("fase3-medida-*"))
+
+
+@pytest.mark.rf("RF25", "RF11")
+def test_pacote_14_previsoes_sem_a_coluna_de_uma_regra_param_antes_do_t9(fase_2_registrada, monkeypatch):
+    _, registros, saida = fase_2_registrada
+    linhas = len(registros)
+    _fase_3_pequena(monkeypatch)
+    teste = comando._previsoes_lidas(saida / "previsoes-teste.csv")
+    teste.drop(columns="estado_250").to_csv(saida / "previsoes-teste.csv", index=False, lineterminator="\n")
+    monkeypatch.setattr(comando, "conferir_origem_da_etapa_b", lambda pasta: pasta)  # origem conferida em outro teste
+    chamados = []
+    monkeypatch.setattr(comando.centragem, "t9", lambda *a, **k: chamados.append("t9"))
+    with pytest.raises(ValueError, match="sem a coluna estado_250"):
+        comando.main(["--fase", "3", "--medida", str(saida)])
+    assert chamados == [] and len(registros) == linhas  # crítica do pacote 14, A5: nem a pasta é criada
+    assert not list(saida.parent.glob("fase3-medida-*"))
+
+
+@pytest.mark.rf("RF26")
+def test_pacote_14_bloco_de_sensibilidade_maior_que_o_teste_para_antes_do_t9_e_da_pasta(fase_2_registrada, monkeypatch):
+    """Crítica do pacote 14, A5: o bloco de sensibilidade é conferido contra as datas logo depois de ler o teste."""
+    _, registros, saida = fase_2_registrada
+    linhas = len(registros)
+    valores = _fase_3_pequena(monkeypatch)
+    valores["intervalo"]["blocos_sensibilidade"] = 41  # as datas sintéticas são 40
+    chamados = []
+    monkeypatch.setattr(comando.centragem, "t9", lambda *a, **k: chamados.append("t9"))
+    with pytest.raises(ValueError, match="blocos_sensibilidade 41 maior que as 40 datas"):
+        comando.main(["--fase", "3", "--medida", str(saida)])
+    assert chamados == [] and len(registros) == linhas and not list(saida.parent.glob("fase3-medida-*"))

@@ -254,8 +254,10 @@ etapa B da Fase 2 grava, mais `intervalos.csv` (RF19: 4 modelos × AB-alta, AB-b
 réplicas descartadas, taxa de descarte, menor contagem de cada célula tipo de dia × classe nas réplicas, e a maior
 diferença entre a média das AB por semente e a razão das somas), `retiradas.csv` (RF21, RF37: as 11 retiradas de cada
 modelo), `t9.csv` (RF31: o T9, centragem da medida), `desfechos.csv` (RF22, RF36: desfecho, passo que
-decidiu, categoria e direção de *d*, estabilidade, motivo e limites publicados) e as colunas de intervalo, descarte e
-desfecho da tabela da medida preenchidas. Na tabela, os intervalos saem em pontos percentuais com duas casas
+decidiu, categoria e direção de *d*, estabilidade, motivo e limites publicados), `intervalos-blocos-20.csv` (RF26: os
+12 intervalos com blocos de 20, mesmo esquema de `intervalos.csv`), as linhas do RF25 e do RF26 no fim de
+`verificacoes.csv` (as da Fase 2 ficam iguais, antes delas) e as colunas de intervalo, descarte e desfecho da tabela da
+medida preenchidas. Na tabela, os intervalos saem em pontos percentuais com duas casas
 (`inferior;superior`), o mesmo `Decimal` que a regra compara; em `intervalos.csv`, em fração e sem arredondar.
 
 **Regras (`intervalo.py`, `[intervalo]` do manifesto).** Cada data vira os acertos e o total de cada célula, por execução;
@@ -358,7 +360,7 @@ processo; e duas em processos Python novos, com `PYTHONHASHSEED` 1 e 2, crítica
 relatório igual sem horários, durações e memória) e, em `tests/ouro/test_reproducao_real.py`, duas execuções da etapa B
 da Fase 3 em dois processos, sobre a etapa A registrada, com B = 1.000 (plano, §2), mais a conferência byte a byte,
 contra a execução registrada da Fase 3, dos arquivos que não dependem do B (tabela por ativo, nota de precisão e
-*recall*, AB por janela e verificações). Os 12 intervalos com B = 100.000 já são conferidos número a número em
+*recall* e AB por janela; `verificacoes.csv` por partes, crítica do pacote 14, A1). Os 12 intervalos com B = 100.000 já são conferidos número a número em
 `tests/ouro/test_estabilidade_real.py`. **Fora da reprodução testada:** a etapa A (treino; há testes de partes dela,
 como a RF bit a bit e o GB com o número de *threads*), os dados da B3, outra máquina e os arquivos com B = 100.000 além
 dos 12 intervalos; a execução congelada completa se repete uma vez, com comparação dos `SHA256SUMS`, no pacote 15.
@@ -390,6 +392,39 @@ para. A Fase 2, que não tem desfecho, continua parando nesse caso. Testes: `tes
 fronteira com arredondamento ao par e `np.float64`, rebaixamento, guardas, tolerância só à classe ausente) e, no
 comando, os testes `test_pacote_11_*` e `test_a4_sem_intervalo_*`.
 
+**Verificações de sensibilidade (`sensibilidade.py`, `[estado] alternativas` e `[intervalo] blocos_sensibilidade`;
+RF25, RF26; pacote 14).** Leituras fora dos 12 intervalos: não mudam os intervalos, o desfecho nem o N1 (ADR-0013, itens
+9 e 19). **RF25:** as mesmas previsões, reclassificadas pelas médias de 100 e de 250 fechamentos (as colunas
+`estado_100` e `estado_250` que a etapa A grava); dá só o valor de *d* em cada regra, sem intervalo, com o sinal dele e o
+da regra de 200 (em árvore e RF, a média das sementes); ao lado, por regra, datas e ativo-dias de cada tipo e as datas de
+teste que mudam de tipo. O sinal é o do valor sem arredondar, como a tabela da medida imprime *d*; *d* indefinido (regra
+que deixa um tipo de dia sem uma das classes: NaN com o motivo, sem parar) em qualquer das duas regras dá "sinal
+indefinido" (crítica do pacote 14, A4). **RF26:** os três intervalos de cada modelo com blocos de 20 datas, na mesma
+máquina dos 12 (B, nível, quantil e semente do `[intervalo]`, gerador reiniciado); o desfecho segue os blocos de 10.
+**"A categoria" (decisão do autor de 09/11, crítica do pacote 14, A2; ADR-0013, §6e):** o desfecho dos passos 1 a 3 da
+regra, com a direção da assimetria, pelo valor publicado; a categoria do intervalo de *d* só conta quando o passo 3
+decide (sai como leitura nos dois blocos, em qualquer passo), e o teste de estabilidade é dos blocos de 10 e não se
+refaz. Se a categoria muda, a célula do desfecho na tabela da medida leva " [blocos de 20: <desfecho com 20>]" (nota
+obrigatória), antes da marca do T9; `desfechos.csv` não muda. As larguras de *d* nos dois blocos (pontos, diferença dos
+limites publicados) e a razão mostram quanto o intervalo depende do bloco. **Episódios:** por tipo de dia na regra de
+200, as sequências de datas de teste seguidas no mesmo tipo (na ordem das datas de teste, a série que os blocos sorteiam),
+com datas, a maior, as de 10 e de 20 datas ou mais (as que um bloco cobre inteiras; A7) e as de 60 ou mais. **Guardas
+(A5):** a Fase 3 para, antes de ler a origem, se `[estado] alternativas` não for uma lista de inteiros positivos,
+distintos e diferentes de 200, ou se `blocos_sensibilidade` não for inteiro positivo diferente de `blocos`; logo depois de
+ler as previsões, e antes do T9 e da pasta de saída, para se o bloco de sensibilidade passar do número de datas de teste
+ou se faltar a coluna de uma regra (erro de configuração não deixa pasta em `saidas/`). Os blocos de 20 rodam entre os 12
+intervalos e as retiradas (cerca de 40 s com B = 100.000). Testes: `tests/test_sensibilidade.py` (*d* das regras contado
+à mão, média das sementes, NaN com motivo, sinal do zero e "sinal indefinido", erro que não é classe ausente para, coluna
+ausente e data em dois tipos; episódios contados à mão, com entrada embaralhada; categoria pelo valor publicado, passo 2,
+toque da margem, arredondamento que leva à margem, direção, passo 2 nos dois blocos sem nota e sem limites; larguras e
+razão ao par; a mesma máquina só com o bloco trocado, na ordem da tabela; bloco do tamanho do teste dá intervalo de um
+ponto; guardas), os `test_pacote_14_*` no comando (marca refeita dos dois CSV de intervalos; passo 2 sem nota e passo 3
+com nota antes da marca do T9; nada é gravado com erro de configuração) e `tests/ouro/test_sensibilidade_real.py`
+(episódios de baixa iguais aos do R-1: 834 datas, 54 sequências, 4 de 60 ou mais, a maior de 154; 17 de 10 ou mais e 11
+de 20 ou mais). Nos testes do comando, os blocos de sensibilidade são 10 (o dobro dos 5 dos testes, como 20 é o dobro de
+10; A3). A reprodução no ouro confere `verificacoes.csv` por partes: as linhas da Fase 2 e as do RF25 e dos episódios não
+dependem do B; as do RF26 com os intervalos, sim (A1).
+
 ## Estado
 
 | Fatia | Saída | Situação |
@@ -397,7 +432,7 @@ comando, os testes `test_pacote_11_*` e `test_a4_sem_intervalo_*`.
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
 | R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014; medida, escolha de C, tabela de uma linha, relatório e comando único (falta a execução sobre as 22 janelas, depois da *tag* do manifesto) |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | em curso: eventos dos sete ativos (pacote 6), painel conjunto e validações (pacote 7), quatro modelos, sementes, seleção das 12 tentativas e medição de tempo (pacote 8); 22 janelas dos quatro modelos, linha de base, tabela da medida sem intervalo, tabela por ativo, nota, AB por janela e verificações (pacote 9) |
-| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12); T9 e reprodução (pacote 13) |
+| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12); T9 e reprodução (pacote 13); verificações dos blocos de 20 e das regras de estado de 100 e 250 (pacote 14) |
 
 ## Glossário
 
