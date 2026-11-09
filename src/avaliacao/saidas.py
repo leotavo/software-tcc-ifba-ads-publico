@@ -187,6 +187,40 @@ def relatorio_fase_2(campos: dict) -> str:
     return "\n".join(linhas)
 
 
+def _secao_t9(campos: dict) -> list[str]:
+    """Seção do T9 (RF31; pacote 13): a permutação, o critério, o resultado e a tabela de `t9.csv`."""
+    t9 = campos["t9_config"]
+    return [
+        "## T9: centragem da máquina de medida (RF31)",
+        "",
+        f"Nas previsões de {t9['ativo']} x {t9['modelo']}, os rótulos do teste são permutados em blocos de",
+        f"{t9['blocos']} datas seguidas dentro de cada janela (o último bloco truncado), com",
+        f"`numpy.random.default_rng({t9['semente']})`, consumido janela a janela (uma instância só do T9; com a",
+        "mesma semente do `[intervalo]`, a sequência de bits é a mesma, e só a primeira réplica do intervalo pode",
+        "compartilhar bits com a permutação: efeito medido menor que 1e-5 ponto percentual, crítica do pacote 13, A6);",
+        "previsão e tipo de dia ficam com a data. Sobre essas previsões, a mesma máquina e o mesmo nível dos 12",
+        "intervalos (bloco, B, quantis e semente do `[intervalo]`). Critério (`[t9] criterio`): os intervalos de",
+        "AB-alta e de AB-baixa contêm 50%, pelo valor publicado (o inferior não passa de 50,00 e o superior não fica",
+        "abaixo dele); o de d sai como leitura, frente a 0. T9 confere a centragem da medida, e não o vazamento: se",
+        "falhar, a etapa B não para, e a célula do desfecho na tabela da medida leva a marca.",
+        f"**Resultado: {campos['t9_resultado']}.** Execução: {campos['t9_execucao']}. Os limites, em fração e sem",
+        "arredondar, estão em `t9.csv`.",
+        "",
+        "**Centro do nulo (decisão do autor de 09/11, crítica do pacote 13, A1).** A permutação dentro da janela",
+        'preserva a taxa de "sobe" de cada janela; a associação entre janelas da taxa de "sobe" com a taxa prevista',
+        "fica no nulo, cujo centro pode não ser 50%. Média das AB das previsões permutadas, com a mesma permutação e",
+        f"a mesma semente (o primeiro sorteio é o do T9; só estimativas): {campos['t9_centro']}. O resultado acima é",
+        "o do primeiro sorteio; outro sorteio pode dar outro resultado. O critério não muda.",
+        "",
+        "**Resolução (crítica do pacote 13, A2).** Um viés da máquina maior que a folga de um limite publicado até",
+        "50 faria o intervalo excluir 50; menores passam. Folgas em pontos percentuais:",
+        f"{campos['t9_folgas']}. O T9 roda num ativo só, com intervalos mais largos que os dos sete ativos.",
+        "",
+        campos["t9_md"],
+        "",
+    ]
+
+
 def _secao_intervalos(campos: dict) -> list[str]:
     """Seção da Fase 3: os 12 intervalos, o descarte e a menor contagem (pacote 10), as retiradas (pacote 12) e o
     desfecho (pacote 11); vazia na Fase 2."""
@@ -209,6 +243,7 @@ def _secao_intervalos(campos: dict) -> list[str]:
         "",
         campos["replicas_md"],
         "",
+        *_secao_t9(campos),
         "## Teste de estabilidade no tempo (RF21, RF37)",
         "",
         "O intervalo de d de cada modelo é recalculado 11 vezes, cada vez sem as datas de um ano de 2015 a 2025,",

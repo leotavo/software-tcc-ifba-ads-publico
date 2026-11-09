@@ -20,7 +20,9 @@ não treina) e acrescenta à etapa B os 12 intervalos por blocos de datas, a tax
 célula nas réplicas (`intervalo.py`). Pacote 11: o desfecho de cada modelo pela regra do texto (`desfecho.py`), com
 a fronteira em duas casas; um tipo de dia sem as duas classes no teste dá "não estimável" sem parar a etapa B.
 Pacote 12: o teste de estabilidade no tempo (11 retiradas de um ano, `retiradas.csv`) e o rebaixamento do passo 4.
-T9 e verificações dos pacotes 13 e 14 ainda não.
+Pacote 13: o T9 (centragem da máquina de medida, `t9.csv`; `centragem.py`) e a reprodução (RNF1: duas execuções da
+etapa B dão os mesmos arquivos, salvo o relatório, que traz horários, duração e máquina). Verificações do pacote 14
+ainda não.
 """
 
 import argparse
@@ -35,7 +37,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from avaliacao import desfecho, intervalo, manifesto
+from avaliacao import centragem, desfecho, intervalo, manifesto
 from avaliacao.execucao import (
     ATIVO,
     MODELO,
@@ -94,7 +96,6 @@ FORA_FASE_2 = [
     "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
 ]
 FORA_FASE_3 = [
-    "T9 e reprodução (pacote 13)",
     "verificações das regras de estado de 100 e 250 e dos blocos de 20 (pacote 14), sobre estas mesmas previsões",
     "tabelas em .tex (pacote 15)",
     "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
@@ -425,8 +426,8 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
     Lê só arquivos de `origem` listados no `SHA256SUMS` da etapa A (`conferir_origem_da_etapa_b` vem antes); não treina
     e não importa `modelos`. Grava em `saida`, nunca em `origem`: a tabela da medida, a tabela por ativo, a nota de
     precisão e *recall*, a AB por janela, as verificações, o relatório e o `SHA256SUMS` de `saida`, e uma linha em
-    `execucoes.tsv`. Na Fase 3, também `intervalos.csv`, `replicas.csv`, `retiradas.csv` e `desfechos.csv`, e as
-    colunas de intervalo, descarte e desfecho da tabela preenchidas; a saída da Fase 2 não muda.
+    `execucoes.tsv`. Na Fase 3, também `intervalos.csv`, `replicas.csv`, `retiradas.csv`, `desfechos.csv` e `t9.csv`,
+    e as colunas de intervalo, descarte e desfecho da tabela preenchidas; a saída da Fase 2 não muda.
     """
     inicio = datetime.now().astimezone()
     saida.mkdir(parents=True)
@@ -464,9 +465,11 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
     ]
     extras = {}
     if fase == 3:
+        extras_t9 = _t9_da_fase_3(teste, valores, estado, saida)  # pacote 13; antes dos intervalos (crítica, A5)
         tabela_intervalos, replicas, tabela_retiradas, extras = _intervalos_da_fase_3(
             teste, modelos, estado, valores, sem_classe
         )
+        extras.update(extras_t9)
         tabela_intervalos.to_csv(saida / "intervalos.csv", index=False, lineterminator="\n")
         replicas.to_csv(saida / "replicas.csv", index=False, lineterminator="\n")
         retiradas = desfecho.retiradas_com_categoria(tabela_retiradas, tabela_intervalos, valores)  # pacote 12
@@ -476,8 +479,10 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
         tabela_desfechos = desfecho.desfechos(tabela_intervalos, sem_classe, valores, categorias, ignoradas)
         tabela_desfechos.to_csv(saida / "desfechos.csv", index=False, lineterminator="\n")
         extras["desfechos_md"] = f"```\n{tabela_desfechos.to_string(index=False)}\n```"
+        marca_t9 = centragem.MARCAS.get(extras["t9_resultado"], "")  # crítica do pacote 13, A4
         for linha in linhas_tabela:
             linha.update(desfecho.colunas_da_tabela(tabela_intervalos, replicas, tabela_desfechos, linha["modelo"]))
+            linha["desfecho"] += marca_t9
     tabela = tabela_medida(linhas_tabela)
     tabela.to_csv(saida / "tabela-medida.csv", index=False, lineterminator="\n")
     tabela_por_ativo(teste, estado).to_csv(saida / "tabela-por-ativo.csv", index=False, lineterminator="\n")
@@ -526,7 +531,48 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
             f"{modelo}: AB alta {medida['ab_alta']:.4f}; AB baixa {medida['ab_baixa']:.4f}; d {medida['d']:+.4f}"
             + fim_linha
         )
+    if fase == 3:
+        print(f"T9 ({extras['t9_rotulo']}): {extras['t9_resultado']}")
     print(f"em {_relativo(saida)}")
+
+
+COLUNAS_T9_MD = [
+    "medida",
+    "estimativa",
+    "publicado",
+    "referencia_pp",
+    "contem_referencia",
+    "no_criterio",
+    "folga_inferior_pp",
+    "folga_superior_pp",
+    "centro_nulo",
+    "validas",
+    "taxa_descarte",
+]
+
+
+def _t9_da_fase_3(teste: pd.DataFrame, valores: dict, estado: str, saida: Path) -> dict:
+    """T9 (RF31; pacote 13): grava `t9.csv` e devolve os campos do relatório. Não para a etapa B se falhar."""
+    relogio = time.perf_counter()
+    tabela_t9, resultado = centragem.t9(teste, valores, estado)
+    segundos = time.perf_counter() - relogio
+    tabela_t9.to_csv(saida / "t9.csv", index=False, lineterminator="\n")
+    config = valores["t9"]
+    ab = tabela_t9[tabela_t9["no_criterio"] == "sim"]
+    centro = "; ".join(f"{m} {c * 100:.2f}" for m, c in zip(ab["medida"], ab["centro_nulo"], strict=True))
+    folgas = "; ".join(
+        f"{m}: para cima {i}, para baixo {s}"
+        for m, i, s in ab[["medida", "folga_inferior_pp", "folga_superior_pp"]].itertuples(index=False)
+    )
+    return {
+        "t9_resultado": resultado,
+        "t9_centro": f"{centro} (pontos percentuais; {int(tabela_t9['sorteios_nulo'].iloc[0])} sorteios)",
+        "t9_folgas": folgas,
+        "t9_rotulo": f"{config['ativo']} x {config['modelo']}, rótulos permutados em blocos",
+        "t9_config": config,
+        "t9_md": f"```\n{tabela_t9[COLUNAS_T9_MD].to_string(index=False)}\n```",
+        "t9_execucao": f"{segundos:.1f} s",
+    }
 
 
 def _intervalos_da_fase_3(
@@ -579,8 +625,8 @@ def _intervalos_da_fase_3(
 
 
 def fase_3_medida(origem: Path) -> None:
-    """`--fase 3 --medida <pasta>`: etapa B com os intervalos, as retiradas e o desfecho, a partir da etapa A registrada
-    da Fase 2 (pacotes 10 a 12).
+    """`--fase 3 --medida <pasta>`: etapa B com os intervalos, as retiradas, o desfecho e o T9, a partir da etapa A
+    registrada da Fase 2 (pacotes 10 a 13).
 
     Mesmas guardas do `--fase 2 --medida`: *commit* limpo, *tag* do manifesto e origem conferida contra a linha da etapa
     A em `execucoes.tsv`. Grava em `saidas/fase3-medida-<início>-<commit>/`, nunca na pasta de origem.
@@ -591,6 +637,7 @@ def fase_3_medida(origem: Path) -> None:
     intervalo.conferir_versao_do_gerador(valores)  # crítica do pacote 10, A2
     desfecho.conferir_manifesto(valores)  # pacote 11: a regra implementada é a do manifesto, antes de ler a origem
     intervalo.conferir_estabilidade(valores)  # pacote 12: idem para as retiradas
+    centragem.conferir_t9(valores)  # pacote 13: idem para o T9
     origem = conferir_origem_da_etapa_b(Path(origem).resolve())
     saida = SAIDAS / f"fase3-medida-{datetime.now().astimezone():%Y%m%dT%H%M%S}-{commit}"
     comando = f"python -m avaliacao --fase 3 --medida {_relativo(origem)}"
