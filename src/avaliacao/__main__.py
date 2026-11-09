@@ -21,8 +21,10 @@ célula nas réplicas (`intervalo.py`). Pacote 11: o desfecho de cada modelo pel
 a fronteira em duas casas; um tipo de dia sem as duas classes no teste dá "não estimável" sem parar a etapa B.
 Pacote 12: o teste de estabilidade no tempo (11 retiradas de um ano, `retiradas.csv`) e o rebaixamento do passo 4.
 Pacote 13: o T9 (centragem da máquina de medida, `t9.csv`; `centragem.py`) e a reprodução (RNF1: duas execuções da
-etapa B dão os mesmos arquivos, salvo o relatório, que traz horários, duração e máquina). Verificações do pacote 14
-ainda não.
+etapa B dão os mesmos arquivos, salvo o relatório, que traz horários, duração e máquina). Pacote 14: as verificações
+fora dos 12 intervalos (`sensibilidade.py`): d nas regras de estado alternativas (RF25) e os intervalos com blocos de
+20, com os episódios de cada tipo de dia (RF26), em `verificacoes.csv` e `intervalos-blocos-<n>.csv`; se a categoria
+muda com os blocos de 20, a célula do desfecho na tabela da medida leva a marca.
 """
 
 import argparse
@@ -37,7 +39,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from avaliacao import centragem, desfecho, intervalo, manifesto
+from avaliacao import centragem, desfecho, intervalo, manifesto, sensibilidade
 from avaliacao.execucao import (
     ATIVO,
     MODELO,
@@ -96,7 +98,6 @@ FORA_FASE_2 = [
     "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
 ]
 FORA_FASE_3 = [
-    "verificações das regras de estado de 100 e 250 e dos blocos de 20 (pacote 14), sobre estas mesmas previsões",
     "tabelas em .tex (pacote 15)",
     "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
 ]
@@ -426,11 +427,11 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
     Lê só arquivos de `origem` listados no `SHA256SUMS` da etapa A (`conferir_origem_da_etapa_b` vem antes); não treina
     e não importa `modelos`. Grava em `saida`, nunca em `origem`: a tabela da medida, a tabela por ativo, a nota de
     precisão e *recall*, a AB por janela, as verificações, o relatório e o `SHA256SUMS` de `saida`, e uma linha em
-    `execucoes.tsv`. Na Fase 3, também `intervalos.csv`, `replicas.csv`, `retiradas.csv`, `desfechos.csv` e `t9.csv`,
-    e as colunas de intervalo, descarte e desfecho da tabela preenchidas; a saída da Fase 2 não muda.
+    `execucoes.tsv`. Na Fase 3, também `intervalos.csv`, `replicas.csv`, `retiradas.csv`, `desfechos.csv`, `t9.csv` e
+    `intervalos-blocos-<n>.csv`, as colunas de intervalo, descarte e desfecho da tabela preenchidas e as linhas do
+    RF25 e do RF26 no fim de `verificacoes.csv`; a saída da Fase 2 não muda.
     """
     inicio = datetime.now().astimezone()
-    saida.mkdir(parents=True)
     resumo = json.loads((origem / "etapa-a.json").read_text("utf-8"))
     estado = colunas_estado(valores)[0]
     referencia = valores["ativos"]["referencia_estado"]
@@ -463,15 +464,27 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
         }
         for modelo, medida in medidas.items()
     ]
-    extras = {}
+    extras, leituras_fase_3 = {}, []
+    if fase == 3:
+        # Pacote 14: as conferências baratas antes da pasta e do T9; param cedo sem as colunas de estado ou com bloco de
+        # sensibilidade maior que o teste (crítica do pacote 14, A5).
+        sensibilidade.conferir_datas(teste, valores)
+        alternativas = sensibilidade.regras_alternativas(teste[teste["modelo"].isin(modelos)], valores)
+        tabela_episodios = sensibilidade.episodios(teste, estado, valores)
+    saida.mkdir(parents=True)  # depois de ler a origem e das conferências baratas: erro de configuração não deixa pasta
     if fase == 3:
         extras_t9 = _t9_da_fase_3(teste, valores, estado, saida)  # pacote 13; antes dos intervalos (crítica, A5)
-        tabela_intervalos, replicas, tabela_retiradas, extras = _intervalos_da_fase_3(
+        tabela_intervalos, replicas, tabela_retiradas, extras, blocos_s = _intervalos_da_fase_3(
             teste, modelos, estado, valores, sem_classe
         )
         extras.update(extras_t9)
         tabela_intervalos.to_csv(saida / "intervalos.csv", index=False, lineterminator="\n")
         replicas.to_csv(saida / "replicas.csv", index=False, lineterminator="\n")
+        tabela_blocos, comparacao, segundos_blocos = blocos_s
+        tabela_blocos.to_csv(saida / _arquivo_dos_blocos(valores), index=False, lineterminator="\n")
+        leituras_fase_3 = [alternativas, sensibilidade.linhas_dos_blocos(comparacao, tabela_episodios, estado, valores)]
+        extras.update(_extras_da_sensibilidade(alternativas, tabela_episodios, comparacao, segundos_blocos, valores))
+        marcas_blocos = sensibilidade.marcas(comparacao)
         retiradas = desfecho.retiradas_com_categoria(tabela_retiradas, tabela_intervalos, valores)  # pacote 12
         retiradas.to_csv(saida / "retiradas.csv", index=False, lineterminator="\n")
         extras["retiradas_md"] = f"```\n{retiradas[COLUNAS_RETIRADAS_MD].to_string(index=False)}\n```"
@@ -482,13 +495,13 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
         marca_t9 = centragem.MARCAS.get(extras["t9_resultado"], "")  # crítica do pacote 13, A4
         for linha in linhas_tabela:
             linha.update(desfecho.colunas_da_tabela(tabela_intervalos, replicas, tabela_desfechos, linha["modelo"]))
-            linha["desfecho"] += marca_t9
+            linha["desfecho"] += marcas_blocos[linha["modelo"]] + marca_t9  # pacote 14: nota obrigatória (RF26)
     tabela = tabela_medida(linhas_tabela)
     tabela.to_csv(saida / "tabela-medida.csv", index=False, lineterminator="\n")
     tabela_por_ativo(teste, estado).to_csv(saida / "tabela-por-ativo.csv", index=False, lineterminator="\n")
     nota_precisao_recall(teste, estado).to_csv(saida / "nota-precisao-recall.csv", index=False, lineterminator="\n")
     ab_por_janela(teste, estado).to_csv(saida / "ab-por-janela.csv", index=False, lineterminator="\n")
-    leituras = verificacoes(teste, base, selecao, estado, referencia)
+    leituras = pd.concat([verificacoes(teste, base, selecao, estado, referencia), *leituras_fase_3], ignore_index=True)
     leituras.to_csv(saida / "verificacoes.csv", index=False, lineterminator="\n")
 
     fim = datetime.now().astimezone()
@@ -533,6 +546,7 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
         )
     if fase == 3:
         print(f"T9 ({extras['t9_rotulo']}): {extras['t9_resultado']}")
+        print(extras["sensibilidade_saida"])
     print(f"em {_relativo(saida)}")
 
 
@@ -577,9 +591,10 @@ def _t9_da_fase_3(teste: pd.DataFrame, valores: dict, estado: str, saida: Path) 
 
 def _intervalos_da_fase_3(
     teste: pd.DataFrame, modelos: list[str], estado: str, valores: dict, sem_classe: dict[str, str]
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
-    """Os 12 intervalos (RF19), descarte (RF20) e menor contagem (RF42), com tempo e pico de memória das réplicas, e
-    os intervalos de d das 11 retiradas (RF21, RF37; pacote 12), com o tempo delas.
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict, tuple]:
+    """Os 12 intervalos (RF19), descarte (RF20) e menor contagem (RF42), com tempo e pico de memória das réplicas; os
+    intervalos com os blocos de sensibilidade e a comparação com os 12 (RF26; pacote 14), antes das retiradas, que são
+    as mais demoradas; e os intervalos de d das 11 retiradas (RF21, RF37; pacote 12), com o tempo delas.
 
     A estimativa das contagens é conferida contra a medida da tabela, salvo no modelo sem as duas classes num tipo de
     dia, que não tem medida (NaN nas duas; passo 1 do desfecho)."""
@@ -594,6 +609,9 @@ def _intervalos_da_fase_3(
     tabela_intervalos = tabela_intervalos.sort_values("modelo", key=lambda c: c.map(ordem), kind="stable")
     replicas = replicas.sort_values("modelo", key=lambda c: c.map(ordem), kind="stable").reset_index(drop=True)
     tabela_intervalos = tabela_intervalos.reset_index(drop=True)
+    relogio = time.perf_counter()
+    tabela_blocos, comparacao = sensibilidade.blocos_de_sensibilidade(contagens, tabela_intervalos, sem_classe, valores)
+    blocos_s = (tabela_blocos, comparacao, time.perf_counter() - relogio)
     relogio = time.perf_counter()
     tabela_retiradas = intervalo.retiradas(contagens, valores)
     segundos_retiradas = time.perf_counter() - relogio
@@ -621,12 +639,39 @@ def _intervalos_da_fase_3(
         "retiradas",
         "blocos": valores["intervalo"]["blocos"],
     }
-    return tabela_intervalos, replicas, tabela_retiradas, extras
+    return tabela_intervalos, replicas, tabela_retiradas, extras, blocos_s
+
+
+def _arquivo_dos_blocos(valores: dict) -> str:
+    return f"intervalos-blocos-{valores['intervalo']['blocos_sensibilidade']}.csv"
+
+
+def _extras_da_sensibilidade(
+    alternativas: pd.DataFrame, tabela_episodios: pd.DataFrame, comparacao: pd.DataFrame, segundos: float, valores: dict
+) -> dict:
+    """Os campos do relatório e a linha da saída do comando para as verificações do pacote 14 (RF25, RF26)."""
+    blocos = valores["intervalo"]["blocos_sensibilidade"]
+    mudam = list(comparacao.loc[comparacao["muda_categoria"] == sensibilidade.MUDA, "modelo"])
+    d = alternativas[alternativas["modelo"] != ""]
+    return {
+        "sensibilidade_blocos": blocos,
+        "sensibilidade_arquivo": _arquivo_dos_blocos(valores),
+        "sensibilidade_alternativas": valores["estado"]["alternativas"],
+        "sensibilidade_media": valores["estado"]["media_pregoes"],
+        "sensibilidade_longo": sensibilidade.EPISODIO_LONGO,
+        "sensibilidade_blocos_principal": valores["intervalo"]["blocos"],
+        "sensibilidade_rf25_md": f"```\n{d[['modelo', 'medida', 'valor', 'nota']].to_string(index=False)}\n```",
+        "sensibilidade_episodios_md": f"```\n{tabela_episodios.to_string(index=False)}\n```",
+        "sensibilidade_comparacao_md": f"```\n{comparacao.to_string(index=False)}\n```",
+        "sensibilidade_execucao": f"{segundos:.1f} s",
+        "sensibilidade_saida": f"Blocos de {blocos}: "
+        + (f"categoria muda em {', '.join(mudam)}" if mudam else "nenhuma categoria muda"),
+    }
 
 
 def fase_3_medida(origem: Path) -> None:
-    """`--fase 3 --medida <pasta>`: etapa B com os intervalos, as retiradas, o desfecho e o T9, a partir da etapa A
-    registrada da Fase 2 (pacotes 10 a 13).
+    """`--fase 3 --medida <pasta>`: etapa B com os intervalos, as retiradas, o desfecho, o T9 e as verificações dos
+    blocos de 20 e das regras de estado alternativas, a partir da etapa A registrada da Fase 2 (pacotes 10 a 14).
 
     Mesmas guardas do `--fase 2 --medida`: *commit* limpo, *tag* do manifesto e origem conferida contra a linha da etapa
     A em `execucoes.tsv`. Grava em `saidas/fase3-medida-<início>-<commit>/`, nunca na pasta de origem.
@@ -638,6 +683,7 @@ def fase_3_medida(origem: Path) -> None:
     desfecho.conferir_manifesto(valores)  # pacote 11: a regra implementada é a do manifesto, antes de ler a origem
     intervalo.conferir_estabilidade(valores)  # pacote 12: idem para as retiradas
     centragem.conferir_t9(valores)  # pacote 13: idem para o T9
+    sensibilidade.conferir_sensibilidade(valores)  # pacote 14: idem para as verificações
     origem = conferir_origem_da_etapa_b(Path(origem).resolve())
     saida = SAIDAS / f"fase3-medida-{datetime.now().astimezone():%Y%m%dT%H%M%S}-{commit}"
     comando = f"python -m avaliacao --fase 3 --medida {_relativo(origem)}"

@@ -153,7 +153,8 @@ def relatorio_fase_2(campos: dict) -> str:
         campos["tabela_md"],
         "",
         *_secao_intervalos(campos),
-        "## Verificações descritivas, fora dos 12 intervalos (RF23, RF24, RF39, RF40)",
+        "## Verificações descritivas, fora dos 12 intervalos (RF23, RF24, RF39, RF40"
+        + (", RF25, RF26)" if fase == 3 else ")"),
         "",
         campos["verificacoes_md"],
         "",
@@ -280,5 +281,47 @@ def _secao_intervalos(campos: dict) -> list[str]:
         'intervalo, o desfecho é "não estimável".',
         "",
         campos["desfechos_md"],
+        "",
+        *_secao_sensibilidade(campos),
+    ]
+
+
+def _secao_sensibilidade(campos: dict) -> list[str]:
+    """Seção das verificações do pacote 14 (RF25, RF26): regras de estado alternativas, blocos de sensibilidade e
+    episódios. São leituras: não mudam os 12 intervalos nem o desfecho."""
+    blocos, media = campos["sensibilidade_blocos"], campos["sensibilidade_media"]
+    alternativas = " e ".join(str(n) for n in campos["sensibilidade_alternativas"])
+    return [
+        "## Verificações de sensibilidade, fora dos 12 intervalos (RF25, RF26)",
+        "",
+        "**Regras de estado alternativas (RF25).** As mesmas previsões, reclassificadas pelas médias de",
+        f"{alternativas} fechamentos (as colunas `estado_<n>` gravadas na etapa A); só o número de fechamentos muda.",
+        f"Dá só o valor de d em cada regra, sem intervalo, com o sinal dele e o da média de {media}; em árvore e RF, a",
+        "média das sementes. O sinal é o do valor sem arredondar, como a tabela da medida imprime d; d indefinido em",
+        'qualquer das duas regras dá "sinal indefinido" (crítica do pacote 14, A4). Datas, ativo-dias de cada tipo e',
+        "datas que mudam de tipo estão nas linhas RF25 de `verificacoes.csv`.",
+        "",
+        campos["sensibilidade_rf25_md"],
+        "",
+        f"**Blocos de {blocos} (RF26).** Os três intervalos de cada modelo com a mesma máquina dos 12 (B, nível,",
+        f"quantil e semente do `[intervalo]`), só com o bloco de {blocos} datas; o desfecho segue os blocos de",
+        f'{campos["blocos"]}. "A categoria" é o desfecho dos passos 1 a 3 da regra, com a direção da assimetria,',
+        "pelo valor publicado (decisão do autor de 09/11, crítica do pacote 14, A2; ADR-0013, §6e): a categoria do",
+        "intervalo de d só conta quando o passo 3 decide, e sai como leitura nos dois blocos; o teste de estabilidade",
+        "é dos blocos de 10 e não se refaz. Se a categoria muda, a célula do desfecho na tabela da medida leva",
+        f'"[blocos de {blocos}: <desfecho com {blocos}>]" (nota obrigatória), antes da marca do T9; `desfechos.csv`',
+        "não muda. As larguras de d (pontos, diferença dos limites publicados) mostram",
+        "quanto o intervalo depende do tamanho do bloco. Limites em fração, sem arredondar, em",
+        f"`{campos['sensibilidade_arquivo']}`. Execução: {campos['sensibilidade_execucao']}.",
+        "",
+        campos["sensibilidade_comparacao_md"],
+        "",
+        f"**Episódios (RF26).** Sequências de datas de teste seguidas no mesmo tipo de dia, na média de {media}, na",
+        "ordem das datas de teste (a série que os blocos sorteiam; lacuna de calendário não separa sequências);",
+        f"`com_bloco` e `com_bloco_sensibilidade` contam as de {campos['sensibilidade_blocos_principal']} e de",
+        f"{blocos} datas ou mais (as que um bloco cobre inteiras; crítica do pacote 14, A7); `longos`, as de",
+        f"{campos['sensibilidade_longo']} ou mais.",
+        "",
+        campos["sensibilidade_episodios_md"],
         "",
     ]
