@@ -17,7 +17,9 @@ tabela por ativo, a nota de precisão e *recall*, a AB por janela e as verifica�
 
 Fase 3 (pacote 10): `--fase 3 --medida <pasta>` parte da etapa A registrada da Fase 2 (as mesmas previsões; a Fase 3
 não treina) e acrescenta à etapa B os 12 intervalos por blocos de datas, a taxa de descarte e a menor contagem por
-célula nas réplicas (`intervalo.py`). Desfecho, estabilidade, T9 e verificações dos pacotes 11 a 14 ainda não.
+célula nas réplicas (`intervalo.py`). Pacote 11: o desfecho de cada modelo pela regra do texto (`desfecho.py`), com
+a fronteira em duas casas; um tipo de dia sem as duas classes no teste dá "não estimável" sem parar a etapa B.
+Estabilidade, T9 e verificações dos pacotes 12 a 14 ainda não.
 """
 
 import argparse
@@ -32,7 +34,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from avaliacao import intervalo, manifesto
+from avaliacao import desfecho, intervalo, manifesto
 from avaliacao.execucao import (
     ATIVO,
     MODELO,
@@ -67,6 +69,7 @@ from avaliacao.medida import (
     escolher,
     media_dos_tipos,
     medida_do_modelo,
+    medida_nao_estimavel,
     medida_por_estado,
     nota_precisao_recall,
     selecionar_modelos,
@@ -90,8 +93,8 @@ FORA_FASE_2 = [
     "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
 ]
 FORA_FASE_3 = [
-    "desfecho e fronteira em duas casas (pacote 11); a coluna sai vazia na tabela",
-    "teste de estabilidade, as 11 retiradas (pacote 12), T9 e reprodução (pacote 13)",
+    "teste de estabilidade, as 11 retiradas (pacote 12): o desfecho ainda não passa pelo rebaixamento do passo 4",
+    "T9 e reprodução (pacote 13)",
     "verificações das regras de estado de 100 e 250 e dos blocos de 20 (pacote 14), sobre estas mesmas previsões",
     "tabelas em .tex (pacote 15)",
     "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
@@ -424,7 +427,17 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
     listados = pd.read_csv(origem / "proventos-listados.csv", dtype=str, keep_default_na=False)
 
     modelos = list(resumo["escolhas"])
-    medidas = {modelo: medida_do_modelo(teste[teste["modelo"] == modelo], estado) for modelo in modelos}
+    # Pacote 11: na Fase 3, um tipo de dia sem as duas classes no teste dá "não estimável" (passo 1 da regra) em vez de
+    # parar a etapa B; a Fase 2, sem desfecho, continua parando (crítica do pacote 10, A4).
+    sem_classe = dict.fromkeys(modelos, "")
+    if fase == 3:
+        sem_classe = {m: desfecho.sem_classe_no_teste(teste[teste["modelo"] == m], estado) for m in modelos}
+    medidas = {
+        modelo: (medida_nao_estimavel if sem_classe[modelo] else medida_do_modelo)(
+            teste[teste["modelo"] == modelo], estado
+        )
+        for modelo in modelos
+    }
     linhas_tabela = [
         {
             "modelo": modelo,
@@ -436,11 +449,14 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
     ]
     extras = {}
     if fase == 3:
-        tabela_intervalos, replicas, extras = _intervalos_da_fase_3(teste, modelos, estado, valores)
+        tabela_intervalos, replicas, extras = _intervalos_da_fase_3(teste, modelos, estado, valores, sem_classe)
         tabela_intervalos.to_csv(saida / "intervalos.csv", index=False, lineterminator="\n")
         replicas.to_csv(saida / "replicas.csv", index=False, lineterminator="\n")
+        tabela_desfechos = desfecho.desfechos(tabela_intervalos, sem_classe, valores)
+        tabela_desfechos.to_csv(saida / "desfechos.csv", index=False, lineterminator="\n")
+        extras["desfechos_md"] = f"```\n{tabela_desfechos.to_string(index=False)}\n```"
         for linha in linhas_tabela:
-            linha.update(intervalo.colunas_da_tabela(tabela_intervalos, replicas, linha["modelo"]))
+            linha.update(desfecho.colunas_da_tabela(tabela_intervalos, replicas, tabela_desfechos, linha["modelo"]))
     tabela = tabela_medida(linhas_tabela)
     tabela.to_csv(saida / "tabela-medida.csv", index=False, lineterminator="\n")
     tabela_por_ativo(teste, estado).to_csv(saida / "tabela-por-ativo.csv", index=False, lineterminator="\n")
@@ -482,15 +498,23 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
     (saida / "relatorio-execucao.md").write_text(texto, "utf-8", newline="\n")
     (saida / "SHA256SUMS").write_text(sha256_dos_arquivos(saida), "utf-8", newline="\n")
     _registrar(inicio, commit, comando, saida, resumo["aquecimento"], len(teste) + len(base), refs)
+    desfechos_ = dict(zip(tabela["modelo"], tabela["desfecho"], strict=True))
     for modelo, medida in medidas.items():
-        print(f"{modelo}: AB alta {medida['ab_alta']:.4f}; AB baixa {medida['ab_baixa']:.4f}; d {medida['d']:+.4f}")
+        fim_linha = f"; {desfechos_[modelo]}" if fase == 3 else ""
+        print(
+            f"{modelo}: AB alta {medida['ab_alta']:.4f}; AB baixa {medida['ab_baixa']:.4f}; d {medida['d']:+.4f}"
+            + fim_linha
+        )
     print(f"em {_relativo(saida)}")
 
 
 def _intervalos_da_fase_3(
-    teste: pd.DataFrame, modelos: list[str], estado: str, valores: dict
+    teste: pd.DataFrame, modelos: list[str], estado: str, valores: dict, sem_classe: dict[str, str]
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
-    """Os 12 intervalos (RF19), descarte (RF20) e menor contagem (RF42), com tempo e pico de memória das réplicas."""
+    """Os 12 intervalos (RF19), descarte (RF20) e menor contagem (RF42), com tempo e pico de memória das réplicas.
+
+    A estimativa das contagens é conferida contra a medida da tabela, salvo no modelo sem as duas classes num tipo de
+    dia, que não tem medida (NaN nas duas; passo 1 do desfecho)."""
     contagens = contagens_por_semente(teste[teste["modelo"].isin(modelos)], estado)
     tracemalloc.start()
     relogio = time.perf_counter()
@@ -503,6 +527,8 @@ def _intervalos_da_fase_3(
     replicas = replicas.sort_values("modelo", key=lambda c: c.map(ordem), kind="stable").reset_index(drop=True)
     tabela_intervalos = tabela_intervalos.reset_index(drop=True)
     for modelo, medida, estimada in tabela_intervalos[["modelo", "medida", "estimativa"]].itertuples(index=False):
+        if sem_classe[modelo]:
+            continue
         conferida = medida_do_modelo(teste[teste["modelo"] == modelo], estado)[medida]
         if abs(conferida - estimada) > intervalo.TOLERANCIA_T10C:
             raise RuntimeError(
@@ -531,6 +557,7 @@ def fase_3_medida(origem: Path) -> None:
     conferir_tag_do_manifesto(TAG_MANIFESTO)
     valores = manifesto.carregar()
     intervalo.conferir_versao_do_gerador(valores)  # crítica do pacote 10, A2
+    desfecho.conferir_manifesto(valores)  # pacote 11: a regra implementada é a do manifesto, antes de ler a origem
     origem = conferir_origem_da_etapa_b(Path(origem).resolve())
     saida = SAIDAS / f"fase3-medida-{datetime.now().astimezone():%Y%m%dT%H%M%S}-{commit}"
     comando = f"python -m avaliacao --fase 3 --medida {_relativo(origem)}"

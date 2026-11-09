@@ -1,13 +1,18 @@
 """Medida (RF15 a RF18, RF23, RF27, RF39, RF40) e escolha da configuração (RF13), a partir das previsões gravadas.
 
 Etapa B: lê só previsões; não treina e não importa `modelos`. As acurácias ficam em fração (0 a 1); multiplicadas por
-100, dão os pontos do texto. A desigualdade da regra de desfecho, em duas casas, é do pacote 11.
+100, dão os pontos do texto. A desigualdade da regra de desfecho, em duas casas, mora em `desfecho.py`.
 """
 
 import numpy as np
 import pandas as pd
 
 from avaliacao.estado import ALTA, BAIXA
+
+
+class ClasseAusente(ValueError):
+    """AB ou AUC indefinida porque falta uma das classes no recorte (crítica do pacote 11, A3: a tolerância do
+    "não estimável" captura por tipo, não pela mensagem)."""
 
 
 def acuracia_balanceada(rotulo, previsao) -> float:
@@ -18,7 +23,7 @@ def acuracia_balanceada(rotulo, previsao) -> float:
         raise ValueError(f"rótulo com {rotulo.shape} e previsão com {previsao.shape}")
     presentes = set(np.unique(rotulo).tolist())
     if presentes != {0, 1}:
-        raise ValueError(f"acurácia balanceada indefinida: rótulos presentes {sorted(presentes)}")
+        raise ClasseAusente(f"acurácia balanceada indefinida: rótulos presentes {sorted(presentes)}")
     return float(np.mean([(previsao[rotulo == classe] == classe).mean() for classe in (0, 1)]))
 
 
@@ -255,7 +260,7 @@ def ab_das_contagens(contagens: pd.DataFrame) -> dict[str, float]:
     linha = {}
     for estado in (ALTA, BAIXA):
         if not {(estado, 0), (estado, 1)} <= set(soma.index):
-            raise ValueError(f"acurácia balanceada indefinida: {estado} sem uma das classes")
+            raise ClasseAusente(f"acurácia balanceada indefinida: {estado} sem uma das classes")
         taxas = [soma.loc[(estado, c), "acertos"] / soma.loc[(estado, c), "total"] for c in (0, 1)]
         linha[f"ab_{estado}"] = float(np.mean(taxas))
     linha["d"] = linha[f"ab_{BAIXA}"] - linha[f"ab_{ALTA}"]
@@ -346,6 +351,28 @@ def medida_do_modelo(previsoes: pd.DataFrame, coluna_estado: str) -> dict[str, f
     com_sementes = len(partes) > 1
     linha["d_amplitude_sementes"] = float(ds.max() - ds.min()) if com_sementes else ""
     linha["d_dp_sementes"] = float(ds.std(ddof=1)) if com_sementes else ""
+    return linha
+
+
+def medida_nao_estimavel(previsoes: pd.DataFrame, coluna_estado: str) -> dict[str, float | int | str]:
+    """Linha da tabela da medida de um modelo com um tipo de dia sem as duas classes no teste (pacote 11, passo 1).
+
+    AB, distância a 50% e d ficam NaN (não há acurácia balanceada); ativo-dias e taxa-base saem da primeira execução,
+    como em `medida_do_modelo`; amplitude e DP de d entre sementes ficam vazios.
+    """
+    if previsoes["modelo"].nunique() != 1:
+        raise ValueError(f"medida_nao_estimavel recebe um modelo; vieram {sorted(set(previsoes['modelo']))}")
+    primeira = _por_semente(previsoes, str(previsoes["modelo"].iloc[0]), coluna_estado)[0]
+    linha: dict[str, float | int | str] = {}
+    for estado in (ALTA, BAIXA):
+        do_tipo = primeira[primeira[coluna_estado] == estado]
+        linha[f"ab_{estado}"] = float("nan")
+        linha[f"distancia_50_{estado}"] = float("nan")
+        linha[f"ativo_dias_{estado}"] = len(do_tipo)
+        linha[f"taxa_base_{estado}"] = float(do_tipo["rotulo"].mean()) if len(do_tipo) else float("nan")
+    linha["d"] = float("nan")
+    linha["d_amplitude_sementes"] = ""
+    linha["d_dp_sementes"] = ""
     return linha
 
 
@@ -461,7 +488,7 @@ def auc(rotulo, escore) -> float:
         raise ValueError(f"rótulo com {rotulo.shape} e escore com {escore.shape}")
     positivos, negativos = int((rotulo == 1).sum()), int((rotulo == 0).sum())
     if not positivos or not negativos or positivos + negativos != len(rotulo):
-        raise ValueError(f"AUC indefinida: {positivos} 'sobe' e {negativos} 'não sobe'")
+        raise ClasseAusente(f"AUC indefinida: {positivos} 'sobe' e {negativos} 'não sobe'")
     if np.isnan(escore).any():
         raise ValueError("AUC com escore ausente")
     postos = pd.Series(escore).rank(method="average").to_numpy()
@@ -471,6 +498,17 @@ def auc(rotulo, escore) -> float:
 def _python(valor):
     """O valor da grade como tipo do Python (0.1, e não np.float64(0.1)), para o `repr` gravado."""
     return valor.item() if isinstance(valor, np.generic) else valor
+
+
+def _indefinida(calculo, *argumentos):
+    """O resultado de `calculo`, ou (None, motivo) se a AB ou a AUC ficam indefinidas por falta de uma classe.
+
+    Só `ClasseAusente` vira motivo (pacote 11: o modelo "não estimável" segue até o desfecho); outro erro para.
+    """
+    try:
+        return calculo(*argumentos), ""
+    except ClasseAusente as erro:
+        return None, str(erro)
 
 
 def verificacoes(
@@ -487,7 +525,8 @@ def verificacoes(
     - RF39: AB e d da linha de base que prevê pela taxa-base de cada ativo no treino da janela, nos dois cortes
       (`parametro`), e a AUC do escore dela por tipo de dia, que não depende do corte; não muda o N1.
     - RF40: taxa de "sobe" prevista e AUC de cada modelo em cada tipo de dia, das mesmas previsões.
-    Valores numéricos em `valor`; a escolha do RF24 vai como texto (`repr` do valor da grade).
+    Valores numéricos em `valor`; a escolha do RF24 vai como texto (`repr` do valor da grade). Recorte sem uma das
+    classes num tipo de dia sai com NaN e o motivo na `nota`, sem parar (pacote 11).
     """
     linhas = []
 
@@ -500,10 +539,14 @@ def verificacoes(
     modelos = _modelos_em_ordem(teste)
     for modelo in modelos:
         do_modelo = teste[teste["modelo"] == modelo]
-        sem_referencia = medida_do_modelo(do_modelo[do_modelo["ativo"] != referencia], coluna_estado)
+        sem_referencia, motivo = _indefinida(
+            medida_do_modelo, do_modelo[do_modelo["ativo"] != referencia], coluna_estado
+        )
+        nota = f"sem {referencia}" + (f"; {motivo}" if motivo else "")
         for estado in (ALTA, BAIXA):
-            acrescentar("RF23", modelo, "ab", estado, sem_referencia[f"ab_{estado}"], f"sem {referencia}")
-        acrescentar("RF23", modelo, "d", "", sem_referencia["d"], f"sem {referencia}")
+            valor = sem_referencia[f"ab_{estado}"] if sem_referencia else float("nan")
+            acrescentar("RF23", modelo, "ab", estado, valor, nota)
+        acrescentar("RF23", modelo, "d", "", sem_referencia["d"] if sem_referencia else float("nan"), nota)
     for modelo, parte in selecao.groupby("modelo", sort=False):
         escolhida = _python(parte.loc[parte["escolhida"], "valor"].iloc[0])
         pelos_tipos = parte.loc[parte["escolhida_tipos"], "valor"]
@@ -517,21 +560,26 @@ def verificacoes(
         raise ValueError("a linha de base vem num só modelo")
     nome_base = str(linha_de_base["modelo"].iloc[0])
     for corte, base_do_corte in linha_de_base.groupby("parametro", sort=False):
-        base = medida_do_modelo(base_do_corte, coluna_estado)
-        nota = f"taxa-base de cada ativo no treino; corte {corte}"
+        base, motivo = _indefinida(medida_do_modelo, base_do_corte, coluna_estado)
+        nota = f"taxa-base de cada ativo no treino; corte {corte}" + (f"; {motivo}" if motivo else "")
         for estado in (ALTA, BAIXA):
-            acrescentar("RF39", f"{nome_base}_{corte}", "ab", estado, base[f"ab_{estado}"], nota)
-        acrescentar("RF39", f"{nome_base}_{corte}", "d", "", base["d"], nota)
+            valor = base[f"ab_{estado}"] if base else float("nan")
+            acrescentar("RF39", f"{nome_base}_{corte}", "ab", estado, valor, nota)
+        acrescentar("RF39", f"{nome_base}_{corte}", "d", "", base["d"] if base else float("nan"), nota)
     primeiro = linha_de_base[linha_de_base["parametro"] == linha_de_base["parametro"].iloc[0]]
     for estado in (ALTA, BAIXA):
         do_tipo = primeiro[primeiro[coluna_estado] == estado]
-        acrescentar("RF39", nome_base, "auc", estado, auc(do_tipo["rotulo"], do_tipo["escore"]), "não depende do corte")
+        area, motivo = _indefinida(auc, do_tipo["rotulo"], do_tipo["escore"])
+        nota = "não depende do corte" + (f"; {motivo}" if motivo else "")
+        acrescentar("RF39", nome_base, "auc", estado, float("nan") if area is None else area, nota)
     for modelo in modelos:
         partes = _por_semente(teste[teste["modelo"] == modelo], modelo, coluna_estado)
         for estado in (ALTA, BAIXA):
             do_tipo = [p[p[coluna_estado] == estado] for p in partes]
             taxa = float(np.mean([p["previsao"].mean() for p in do_tipo]))
-            area = float(np.mean([auc(p["rotulo"], p["escore"]) for p in do_tipo]))
+            areas = [_indefinida(auc, p["rotulo"], p["escore"]) for p in do_tipo]
+            motivo = next((m for _, m in areas if m), "")
+            area = float("nan") if motivo else float(np.mean([a for a, _ in areas]))
             acrescentar("RF40", modelo, "taxa_sobe_prevista", estado, taxa)
-            acrescentar("RF40", modelo, "auc", estado, area)
+            acrescentar("RF40", modelo, "auc", estado, area, motivo)
     return pd.DataFrame(linhas)

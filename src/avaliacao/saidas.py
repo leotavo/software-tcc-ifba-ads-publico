@@ -188,7 +188,8 @@ def relatorio_fase_2(campos: dict) -> str:
 
 
 def _secao_intervalos(campos: dict) -> list[str]:
-    """Seção da Fase 3 (pacote 10): os 12 intervalos, o descarte e a menor contagem; vazia na Fase 2."""
+    """Seção da Fase 3: os 12 intervalos, o descarte e a menor contagem (pacote 10) e o desfecho (pacote 11); vazia na
+    Fase 2."""
     if campos.get("fase", 2) != 3:
         return []
     return [
@@ -207,5 +208,20 @@ def _secao_intervalos(campos: dict) -> list[str]:
         campos["intervalos_md"],
         "",
         campos["replicas_md"],
+        "",
+        "## Desfecho (RF22, RF36)",
+        "",
+        "Regra de `3-1-desenho.tex`, por modelo; entre os passos que decidem, vale o primeiro: (1) tipo de dia sem as",
+        "duas classes no teste; (2) nenhum intervalo de AB inteiro acima de 50%; (3) o intervalo de d frente a ±10",
+        "pontos, com a direção da assimetria; (4) o teste de estabilidade rebaixa o desfecho do passo 3. Cada limite é",
+        "comparado pelo valor publicado: `Decimal(repr(float(x))) * 100`, duas casas, arredondamento ao par,",
+        "desigualdade estrita (tocar nunca conta como ultrapassar). **Unidades da tabela da medida:** AB, distância a",
+        "50% e d em fração; os três intervalos em pontos percentuais com duas casas, o valor que a regra compara;",
+        "`intervalos.csv` traz os limites em fração, sem arredondar. **O passo 4 ainda não rodou (pacote 12):** a",
+        'coluna `estabilidade` diz isso, a célula do desfecho leva a marca "[estabilidade não avaliada]", e o',
+        "desfecho pode ser rebaixado depois. Passo `1b` (extensão fora do texto): o teste tem as duas classes, mas",
+        'todas as réplicas foram descartadas; sem intervalo, o desfecho é "não estimável".',
+        "",
+        campos["desfechos_md"],
         "",
     ]
