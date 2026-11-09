@@ -218,7 +218,7 @@ def intervalos(
                     valores_b[validas, i], [q_inf, q_sup], method=valores["intervalo"]["quantil"]
                 )
             else:
-                inferior = superior = np.nan  # o motivo vai na linha (A4); o desfecho é do pacote 11
+                inferior = superior = np.nan  # o motivo vai na linha (A4); `desfecho.py` dá "não estimável"
             linhas.append(
                 {
                     "modelo": modelo,
@@ -248,15 +248,3 @@ def intervalos(
             }
         )
     return pd.DataFrame(linhas), pd.DataFrame(diagnostico)
-
-
-def colunas_da_tabela(tabela_intervalos: pd.DataFrame, replicas: pd.DataFrame, modelo: str) -> dict[str, str | float]:
-    """As colunas da Fase 3 na tabela da medida (RF16): os três intervalos como `inferior;superior` (`repr`, sem
-    arredondar: a regra de desfecho do pacote 11 arredonda) e a taxa de descarte."""
-    parte = tabela_intervalos[tabela_intervalos["modelo"] == modelo].set_index("medida")
-    colunas: dict[str, str | float] = {
-        f"intervalo_{medida}": f"{float(parte.loc[medida, 'inferior'])!r};{float(parte.loc[medida, 'superior'])!r}"
-        for medida in MEDIDAS
-    }
-    colunas["descarte"] = float(replicas.loc[replicas["modelo"] == modelo, "taxa_descarte"].iloc[0])
-    return colunas

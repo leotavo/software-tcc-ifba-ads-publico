@@ -242,7 +242,7 @@ com a AUC dos modelos (RF40).
 **Medição de tempo e persistência** (fora do produto): `python tests/ouro/medicao_tempo.py --registrar` grava
 `tests/ouro/medicao-tempo.txt` e `tests/ouro/persistencia-acertos.txt`, e uma linha em `execucoes.tsv`.
 
-## Comando da Fase 3 (pacote 10): os 12 intervalos por blocos de datas
+## Comando da Fase 3 (pacotes 10 e 11): os 12 intervalos por blocos de datas e o desfecho
 
 ```bash
 python -m avaliacao --fase 3 --medida saidas/fase2-<início>-<commit>
@@ -252,8 +252,10 @@ A Fase 3 não treina: parte da etapa A registrada da Fase 2, com as mesmas guard
 limpo, *tag*, pasta conferida contra `execucoes.tsv`), e grava em `saidas/fase3-medida-<início>-<commit>/` tudo o que a
 etapa B da Fase 2 grava, mais `intervalos.csv` (RF19: 4 modelos × AB-alta, AB-baixa e *d*), `replicas.csv` (RF20 e RF42:
 réplicas descartadas, taxa de descarte, menor contagem de cada célula tipo de dia × classe nas réplicas, e a maior
-diferença entre a média das AB por semente e a razão das somas) e as colunas de intervalo e descarte da tabela da medida
-preenchidas (`inferior;superior` em `repr`, sem arredondar; o desfecho é do pacote 11).
+diferença entre a média das AB por semente e a razão das somas), `desfechos.csv` (RF22, RF36: desfecho, passo que
+decidiu, categoria e direção de *d*, estabilidade, motivo e limites publicados) e as colunas de intervalo, descarte e
+desfecho da tabela da medida preenchidas. Na tabela, os intervalos saem em pontos percentuais com duas casas
+(`inferior;superior`), o mesmo `Decimal` que a regra compara; em `intervalos.csv`, em fração e sem arredondar.
 
 **Regras (`intervalo.py`, `[intervalo]` do manifesto).** Cada data vira os acertos e o total de cada célula, por execução;
 somas acumuladas dão a soma de cada bloco. Blocos de 10 datas seguidas, começando em qualquer data com nove depois dela
@@ -266,8 +268,7 @@ lote. No ensaio sobre a etapa A de `084def3` (2.724 datas, B = 100.000): 80 s e 
 
 **Guardas e leitura (crítica do pacote 10).** A Fase 3 para se o NumPy instalado não for o de `[versoes] numpy` (o mesmo
 sorteio só se repete com a mesma versão), se aparecer tipo de dia fora de alta/baixa ou se uma data tiver mais de um
-tipo. Com todas as réplicas descartadas, os limites saem vazios e `intervalos.csv` traz o motivo; o desfecho "não
-estimável" é do pacote 11. Os limites são de Monte Carlo: com outra semente do sorteio variam ~0,07 ponto percentual, menos
+tipo. Com todas as réplicas descartadas, os limites saem vazios e `intervalos.csv` traz o motivo. Os limites são de Monte Carlo: com outra semente do sorteio variam ~0,07 ponto percentual, menos
 que a segunda casa em pontos; o "percentil 0,21" do texto é o arredondamento de 0,05/24 = 0,2083%, o valor usado.
 Equivalentes conhecidos na mutação (sem caso que os distinga no fluxo de hoje): desligar a conferência da média das AB
 contra a razão das somas (igualdade algébrica com as mesmas linhas) e desligar a conferência estimativa × medida.
@@ -278,6 +279,25 @@ das réplicas do gerador do manifesto; reprodução independente do lote; descar
 plantado em que a média das AB por semente difere da razão das somas; igualdade nas réplicas do fluxo) e
 `test_pacote_10_fase_3_medida_acrescenta_os_intervalos_sem_mudar_as_tabelas_da_fase_2`.
 
+**Desfecho (`desfecho.py`, `[desfecho]` do manifesto; pacote 11).** Por modelo, na ordem do texto; entre os passos que
+decidem, vale o primeiro: (1) um tipo de dia sem as duas classes no teste dá "não estimável"; (2) se nenhum dos dois
+intervalos de AB fica inteiro acima de 50%, "acerto acima do acaso não demonstrado"; (3) o intervalo de *d* inteiro
+abaixo de −10 ou acima de +10 pontos dá "assimetria acima de 10 pontos", com a direção; inteiro entre −10 e +10, sem
+tocá-los, "equivalência dentro da margem"; tocando ou cruzando, "inconclusivo frente à margem"; (4) o teste de
+estabilidade rebaixa o desfecho do passo 3 a "inconclusivo por instabilidade no tempo" se alguma retirada mudar a
+categoria de *d*, contando a direção. **O passo 4 depende das retiradas do pacote 12**: até lá, `desfechos.csv` diz
+"nao avaliada (pacote 12)" na coluna `estabilidade` e a célula do desfecho na tabela da medida leva a marca
+"[estabilidade não avaliada]". **Extensão fora do texto:** se o teste tem as duas classes, mas todas as réplicas
+foram descartadas, o desfecho é "não estimável" no passo próprio `1b`, com o motivo. Fronteira: `Decimal(repr(float(x))) * 100`, duas casas, ao par,
+desigualdade estrita; tocar um limite nunca conta como ultrapassá-lo. **Unidades da tabela da medida:** AB, distância
+a 50% e *d* em fração; os três intervalos em pontos percentuais com duas casas ("-0.00" sai "0.00"). A Fase 3 para,
+antes de ler a origem, se a fronteira, os seis desfechos e as quatro categorias (na ordem), o acaso ou a margem do
+manifesto não forem os implementados. Um modelo sem as duas classes num tipo de dia segue até o desfecho (AB e *d*
+vazios, verificações com NaN e o motivo na nota); só a exceção `ClasseAusente` é tolerada, e qualquer outro erro
+para. A Fase 2, que não tem desfecho, continua parando nesse caso. Testes: `tests/test_desfecho.py` (casos dos seis desfechos, direção,
+fronteira com arredondamento ao par e `np.float64`, rebaixamento, guardas, tolerância só à classe ausente) e, no
+comando, os testes `test_pacote_11_*` e `test_a4_sem_intervalo_*`.
+
 ## Estado
 
 | Fatia | Saída | Situação |
@@ -285,7 +305,7 @@ plantado em que a média das AB por semente difere da razão das somas; igualdad
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
 | R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014; medida, escolha de C, tabela de uma linha, relatório e comando único (falta a execução sobre as 22 janelas, depois da *tag* do manifesto) |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | em curso: eventos dos sete ativos (pacote 6), painel conjunto e validações (pacote 7), quatro modelos, sementes, seleção das 12 tentativas e medição de tempo (pacote 8); 22 janelas dos quatro modelos, linha de base, tabela da medida sem intervalo, tabela por ativo, nota, AB por janela e verificações (pacote 9) |
-| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10) |
+| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); falta o rebaixamento pela estabilidade (pacote 12) |
 
 ## Glossário
 

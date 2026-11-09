@@ -200,17 +200,6 @@ def test_um_sorteio_comum_aos_modelos_e_guardas_de_entrada():
         intervalo.intervalos(logistica, _valores(B=10, gerador="random.Random"))
 
 
-@pytest.mark.rf("RF16")
-def test_colunas_da_tabela_levam_os_limites_sem_arredondar_e_a_taxa_de_descarte():
-    contagens = contagens_por_semente(_painel(), "estado_200")
-    tabela, replicas = intervalo.intervalos(contagens, _valores(B=50))
-    colunas = intervalo.colunas_da_tabela(tabela, replicas, "logistica")
-    inferior, superior = (float(x) for x in colunas["intervalo_d"].split(";"))
-    linha = tabela[tabela["medida"] == "d"].iloc[0]
-    assert (inferior, superior) == (linha["inferior"], linha["superior"])
-    assert "np." not in colunas["intervalo_ab_alta"] and colunas["descarte"] == 0.0
-
-
 @pytest.mark.rf("RF20")
 def test_a4_todas_as_replicas_descartadas_dao_limites_vazios_com_motivo():
     previsoes = _painel()

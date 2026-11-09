@@ -422,7 +422,15 @@ def test_pacote_10_fase_3_medida_acrescenta_os_intervalos_sem_mudar_as_tabelas_d
     replicas = pd.read_csv(fase_3 / "replicas.csv")
     assert list(replicas["execucoes"]) == [1, 10, 10, 1]
     tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False)
-    assert all(";" in x for x in tabela["intervalo_d"]) and (tabela["desfecho"] == "").all()
+    assert all(";" in x for x in tabela["intervalo_d"]) and (tabela["desfecho"] != "").all()  # pacote 11
+    desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False, dtype=str)
+    assert list(desfechos["modelo"]) == list(tabela["modelo"])
+    assert list(desfechos["d_publicado"]) == list(tabela["intervalo_d"])  # a tabela imprime o Decimal da decisão
+    no_passo_3 = desfechos["passo"] == "3"  # só o desfecho dado por d espera a estabilidade (pacote 12)
+    assert (desfechos.loc[no_passo_3, "estabilidade"] == comando.desfecho.SEM_ESTABILIDADE).all()
+    assert (desfechos.loc[~no_passo_3, "estabilidade"] == "").all()
+    marcadas = tabela["desfecho"].str.endswith(comando.desfecho.MARCA_SEM_ESTABILIDADE)  # A1
+    assert list(marcadas) == list(no_passo_3)
     for nome in ("tabela-por-ativo.csv", "verificacoes.csv", "ab-por-janela.csv"):
         assert (fase_3 / nome).read_bytes() == (saida / "medida" / nome).read_bytes()
     antes = pd.read_csv(saida / "medida" / "tabela-medida.csv", keep_default_na=False)
@@ -433,6 +441,83 @@ def test_pacote_10_fase_3_medida_acrescenta_os_intervalos_sem_mudar_as_tabelas_d
     assert all(item in relatorio for item in comando.FORA_FASE_3) and comando.FORA_FASE_2[0] not in relatorio
     assert "Intervalos por blocos" not in (saida / "medida" / "relatorio-execucao.md").read_text("utf-8")
     assert registros[-1]["comando"] == f"python -m avaliacao --fase 3 --medida {saida.as_posix()}"
+
+
+@pytest.mark.rf("RF16", "RF22", "RF29")
+def test_pacote_11_tipo_de_dia_sem_uma_classe_da_nao_estimavel_de_ponta_a_ponta(fase_2_registrada, monkeypatch):
+    """Crítica do pacote 10, A4: a logística sem "sobe" nos dias de baixa chega ao desfecho sem parar a etapa B."""
+    _, registros, saida = fase_2_registrada
+    valores = comando.manifesto.carregar()
+    valores["intervalo"]["B"] = 200
+    valores["intervalo"]["blocos"] = 5
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    teste = comando._previsoes_lidas(saida / "previsoes-teste.csv")
+    baixa_da_logistica = (teste["modelo"] == "logistica") & (teste["estado_200"] == "baixa")
+    teste.loc[baixa_da_logistica, "rotulo"] = 0
+    teste.to_csv(saida / "previsoes-teste.csv", index=False, lineterminator="\n")
+    base = comando._previsoes_lidas(saida / "previsoes-linha-de-base.csv")  # os mesmos rótulos na base (A3)
+    base.loc[base["estado_200"] == "baixa", "rotulo"] = 0
+    base.to_csv(saida / "previsoes-linha-de-base.csv", index=False, lineterminator="\n")
+    monkeypatch.setattr(comando, "conferir_origem_da_etapa_b", lambda pasta: pasta)  # origem conferida em outro teste
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False).set_index("modelo")
+    nomes = valores["desfecho"]["desfechos"]
+    assert tabela.loc["logistica", "desfecho"] == nomes[0]
+    assert tabela.loc["logistica", "ab_baixa"] == "" and tabela.loc["logistica", "intervalo_d"] == "nan;nan"
+    assert tabela.loc["logistica", "descarte"] == 1.0 and int(tabela.loc["logistica", "ativo_dias_baixa"]) > 0
+    assert float(tabela.loc["logistica", "taxa_base_baixa"]) == 0.0  # A6
+    verificacoes = pd.read_csv(fase_3 / "verificacoes.csv", keep_default_na=False)
+    assert (verificacoes.loc[verificacoes["verificacao"] == "RF39", "nota"].str.contains("indefinida")).any()
+    assert (tabela.drop(index="logistica")["desfecho"] != nomes[0]).all()  # os outros três seguem a regra
+    desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False).set_index("modelo")
+    assert desfechos.loc["logistica", "passo"] == 1 and "baixa com rótulos [0]" in desfechos.loc["logistica", "motivo"]
+    assert "Desfecho (RF22, RF36)" in (fase_3 / "relatorio-execucao.md").read_text("utf-8")
+    with pytest.raises(ValueError, match="sem uma das classes|indefinida"):  # a Fase 2, sem desfecho, continua parando
+        comando.main(["--fase", "2", "--medida", str(saida)])
+
+
+@pytest.mark.rf("RF20", "RF22")
+def test_a4_sem_intervalo_com_as_classes_no_teste_da_passo_1b_no_comando(fase_2_registrada, monkeypatch):
+    """Crítica do pacote 11, A4: todas as réplicas da logística descartadas com as duas classes no teste."""
+    _, _, saida = fase_2_registrada
+    valores = comando.manifesto.carregar()
+    valores["intervalo"]["B"] = 100
+    valores["intervalo"]["blocos"] = 5
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    original = comando.intervalo.intervalos
+
+    def todas_descartadas_na_logistica(contagens, valores_):
+        tabela, replicas = original(contagens, valores_)
+        logistica = tabela["modelo"] == "logistica"
+        tabela.loc[logistica, ["inferior", "superior"]] = float("nan")
+        tabela.loc[logistica, "motivo"] = "todas as réplicas descartadas"
+        replicas.loc[replicas["modelo"] == "logistica", "taxa_descarte"] = 1.0
+        return tabela, replicas
+
+    monkeypatch.setattr(comando.intervalo, "intervalos", todas_descartadas_na_logistica)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False, dtype=str).set_index("modelo")
+    assert desfechos.loc["logistica", "passo"] == "1b"
+    assert desfechos.loc["logistica", "desfecho"] == valores["desfecho"]["desfechos"][0]
+    tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False).set_index("modelo")
+    assert tabela.loc["logistica", "intervalo_d"] == "nan;nan" and tabela.loc["logistica", "ab_alta"] != ""
+    assert "Passo `1b`" in (fase_3 / "relatorio-execucao.md").read_text("utf-8")
+
+
+@pytest.mark.rf("RF22")
+def test_pacote_11_fase_3_para_antes_de_ler_a_origem_se_a_fronteira_do_manifesto_mudar(fase_2_registrada, monkeypatch):
+    _, registros, saida = fase_2_registrada
+    linhas = len(registros)
+    valores = comando.manifesto.carregar()
+    valores["desfecho"]["fronteira"] = "round(x, 2)"
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    lidas = []
+    monkeypatch.setattr(comando, "conferir_origem_da_etapa_b", lambda pasta: lidas.append(pasta) or pasta)
+    with pytest.raises(ValueError, match="fronteira"):
+        comando.main(["--fase", "3", "--medida", str(saida)])
+    assert lidas == [] and len(registros) == linhas and not list(saida.parent.glob("fase3-medida-*"))
 
 
 @pytest.mark.rf("RF19")
