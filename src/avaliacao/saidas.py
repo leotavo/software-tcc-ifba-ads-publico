@@ -117,8 +117,9 @@ def relatorio_fase_2(campos: dict) -> str:
     Identificação, seleção conferida contra a *tag*, tabela da medida sem intervalo, verificações descritivas, alarme,
     aquecimento, o que ficou de fora e vieses não testados.
     """
+    fase = campos.get("fase", 2)
     linhas = [
-        "# Relatório da execução — fase 2",
+        f"# Relatório da execução — fase {fase}",
         "",
         "## Identificação",
         "",
@@ -134,13 +135,15 @@ def relatorio_fase_2(campos: dict) -> str:
         "## Escolha das configurações (RF13, RF24, RF30)",
         "",
         f"Tentativas avaliadas: {campos['tentativas']}, contadas nas previsões das validações de 2013 e 2014.",
-        "A seleção refeita nesta execução é igual à registrada na *tag* (valor de cada modelo, `selecao.csv`,",
-        "matriz de atributos e tentativas). `escolhida_tipos` diz o que a média das AB de cada tipo de dia",
-        "escolheria (RF24).",
+        "A seleção foi refeita na etapa A e conferida contra a registrada na *tag* (valor de cada modelo,",
+        "`selecao.csv`, matriz de atributos e tentativas). `escolhida_tipos` diz o que a média das AB de cada tipo",
+        "de dia escolheria (RF24).",
         "",
         campos["selecao_md"],
         "",
-        "## Medida no teste, sem intervalo (RF14 a RF16)",
+        "## Medida no teste, com intervalo (RF14 a RF16, RF19)"
+        if fase == 3
+        else "## Medida no teste, sem intervalo (RF14 a RF16)",
         "",
         f"Ativos: {campos['ativos']}. Janelas: {campos['janelas']}. Linhas de previsão por modelo (árvore e RF com uma",
         "linha por semente): " + "; ".join(f"{m} {n}" for m, n in campos["linhas_teste"].items()) + ".",
@@ -149,6 +152,7 @@ def relatorio_fase_2(campos: dict) -> str:
         "",
         campos["tabela_md"],
         "",
+        *_secao_intervalos(campos),
         "## Verificações descritivas, fora dos 12 intervalos (RF23, RF24, RF39, RF40)",
         "",
         campos["verificacoes_md"],
@@ -181,3 +185,27 @@ def relatorio_fase_2(campos: dict) -> str:
         "",
     ]
     return "\n".join(linhas)
+
+
+def _secao_intervalos(campos: dict) -> list[str]:
+    """Seção da Fase 3 (pacote 10): os 12 intervalos, o descarte e a menor contagem; vazia na Fase 2."""
+    if campos.get("fase", 2) != 3:
+        return []
+    return [
+        "## Intervalos por blocos de datas (RF19, RF20, RF35, RF38, RF42)",
+        "",
+        f"Percentis das réplicas válidas, {campos['intervalo_nivel']}. Um sorteio de blocos por réplica, comum aos",
+        "quatro modelos e às sementes; em árvore e RF, a AB de cada réplica é a média das AB por semente. Réplica com",
+        "um tipo de dia sem uma das classes é descartada e contada. `media_menos_razao_max` confere, nas réplicas,",
+        "que a média das AB por semente iguala a razão das somas (mesmas linhas em toda semente). Execução:",
+        f"{campos['intervalo_execucao']}.",
+        "",
+        "Os limites são de Monte Carlo: com outra semente do sorteio, variam por volta de 0,07 ponto percentual",
+        '(crítica do pacote 10, A3), menos que a segunda casa decimal em pontos. O "percentil 0,21" do texto é o',
+        "arredondamento de 0,05/24 = 0,2083%, o valor usado.",
+        "",
+        campos["intervalos_md"],
+        "",
+        campos["replicas_md"],
+        "",
+    ]

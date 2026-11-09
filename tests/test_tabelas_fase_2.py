@@ -42,7 +42,9 @@ def _bloco(modelo, janela, ativo, semente, certos_alta, certos_baixa, n=20, seme
         partes.append(
             pd.DataFrame(
                 {
-                    "data": [f"2015-01-{2 + i:02d}" for i in range(n)],
+                    "data": [
+                        f"2015-{1 if estado == 'alta' else 2:02d}-{2 + i:02d}" for i in range(n)
+                    ],  # um tipo por data
                     "janela": janela,
                     "ativo": ativo,
                     "modelo": modelo,
