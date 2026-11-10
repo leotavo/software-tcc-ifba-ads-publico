@@ -8,3 +8,6 @@ tests/ouro/*.txt -text
 
 # Arquivo de eventos com SHA-256 nas previsões (RF11): mesmos bytes em qualquer máquina.
 eventos.csv -text
+
+# Conteúdo da tag da execução congelada (pacote 15): bytes intactos, conferidos pelos SHA256SUMS registrados.
+congelada/** -text

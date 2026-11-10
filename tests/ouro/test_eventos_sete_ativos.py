@@ -229,3 +229,7 @@ def test_gerar_ouro_grava_a_mesma_conciliacao_sem_pendencia(por_ativo, valores, 
         assert sem["data_com"].tolist() == saida["sem_salto"]["data_com"].tolist(), ativo
     assert gravadas["listados"]["ativo"].eq("PETR4").all() and len(gravadas["listados"]) == 14
     assert (tmp_path / "mudancas-sem-salto.csv").read_text("utf-8").startswith("# Mudancas de DISMES")
+    for nome in ("mudancas.csv", "descartes.csv", "mudancas-sem-salto.csv"):  # RNF3 (crítica do pacote 15, A1)
+        cabecalho = next(lin for lin in (tmp_path / nome).read_text("utf-8").splitlines() if not lin.startswith("#"))
+        assert not set(cabecalho.split(",")) & {"fechamento_com", "salto", "provento", "residuo"}, nome
+    assert "fechamento_com" in gravadas["mudancas"].columns  # a tabela devolvida aos testes segue com o preço

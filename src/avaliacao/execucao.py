@@ -672,6 +672,43 @@ def commit_limpo(raiz: Path = manifesto.RAIZ) -> str:
     return git("rev-parse", "--short", "HEAD").strip()
 
 
+# O que faz a execução, além do registro: o código, o manifesto e as referências do ajuste (crítica do pacote 15, A3).
+CODIGO_DA_EXECUCAO = ("src", "manifesto.toml", "eventos.csv", "pyproject.toml", "requirements.lock")
+
+
+def codigo_da_execucao(commit: str, raiz: Path = manifesto.RAIZ) -> str:
+    """Hash completo de `commit`; para se ele não for ancestral de HEAD ou se `CODIGO_DA_EXECUCAO` mudou entre ele e
+    HEAD (a *tag* da execução congelada fica num *commit* posterior ao da execução, e o código tem de ser o mesmo)."""
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "-C", str(raiz), *args], capture_output=True, text=True, check=False)
+
+    completo = git("rev-parse", "--verify", f"{commit}^{{commit}}")
+    if completo.returncode != 0:
+        raise RuntimeError(f"commit {commit!r} não existe neste repositório")
+    completo = completo.stdout.strip()
+    if git("merge-base", "--is-ancestor", completo, "HEAD").returncode != 0:
+        raise RuntimeError(f"commit {commit} da execução não é ancestral de HEAD")
+    if git("diff", "--quiet", completo, "HEAD", "--", *CODIGO_DA_EXECUCAO).returncode != 0:
+        raise RuntimeError(
+            f"o código mudou entre o commit {commit} da execução e HEAD ({', '.join(CODIGO_DA_EXECUCAO)})"
+        )
+    return completo
+
+
+def registro_no_commit(raiz: Path = manifesto.RAIZ) -> None:
+    """Para se `execucoes.tsv` tiver mudança fora de commit: as linhas da execução entram antes da *tag* (ADR-0015,
+    decisão 3; crítica do pacote 15, A3). `commit_limpo` deixa passar o registro; esta guarda, não."""
+    status = subprocess.run(
+        ["git", "-C", str(raiz), "status", "--porcelain", "--", REGISTRO.name],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    if status.strip():
+        raise RuntimeError(f"{REGISTRO.name} fora de commit; faça o commit das linhas da execução antes da tag")
+
+
 def versoes() -> str:
     pacotes = ["numpy", "pandas", "scikit-learn"]
     return ";".join([f"python={platform.python_version()}", *(f"{p}={metadata.version(p)}" for p in pacotes)])

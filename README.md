@@ -22,6 +22,8 @@ ruff check .
 `python -m pytest -m "not ouro"` pula a regressão sobre os arquivos reais (cerca de 25 s a mais). Todo teste declara os
 requisitos que cobre com `@pytest.mark.rf(...)`; a coleta para se algum não declarar.
 
+O estudo inteiro roda com `python -m avaliacao --fase 3` (a execução congelada; seção do pacote 15).
+
 ## Dados
 
 Ficam em `dados/`, fora do git (direitos e tamanho). O manifesto guarda o nome e o SHA-256 de cada arquivo, e a execução
@@ -242,7 +244,7 @@ com a AUC dos modelos (RF40).
 **Medição de tempo e persistência** (fora do produto): `python tests/ouro/medicao_tempo.py --registrar` grava
 `tests/ouro/medicao-tempo.txt` e `tests/ouro/persistencia-acertos.txt`, e uma linha em `execucoes.tsv`.
 
-## Comando da Fase 3 (pacotes 10 a 13): os 12 intervalos por blocos de datas, o teste de estabilidade, o desfecho e o T9
+## Comando da Fase 3 (pacotes 10 a 14): os 12 intervalos por blocos de datas, o teste de estabilidade, o desfecho e o T9
 
 ```bash
 python -m avaliacao --fase 3 --medida saidas/fase2-<início>-<commit>
@@ -363,7 +365,8 @@ contra a execução registrada da Fase 3, dos arquivos que não dependem do B (t
 *recall* e AB por janela; `verificacoes.csv` por partes, crítica do pacote 14, A1). Os 12 intervalos com B = 100.000 já são conferidos número a número em
 `tests/ouro/test_estabilidade_real.py`. **Fora da reprodução testada:** a etapa A (treino; há testes de partes dela,
 como a RF bit a bit e o GB com o número de *threads*), os dados da B3, outra máquina e os arquivos com B = 100.000 além
-dos 12 intervalos; a execução congelada completa se repete uma vez, com comparação dos `SHA256SUMS`, no pacote 15.
+dos 12 intervalos; a execução congelada completa (etapa A incluída) se repete uma vez, com comparação dos `SHA256SUMS`
+(pacote 15, `--comparar`, abaixo).
 
 Testes (`tests/test_intervalo.py`): T10b (blocos contíguos, só o último truncado, inícios de 0 a n − 10; réplica pelas
 somas igual à recontagem nas linhas das datas sorteadas, com os sete ativos de cada data), T10 (percentil de Bonferroni
@@ -425,6 +428,109 @@ de 20 ou mais). Nos testes do comando, os blocos de sensibilidade são 10 (o dob
 10; A3). A reprodução no ouro confere `verificacoes.csv` por partes: as linhas da Fase 2 e as do RF25 e dos episódios não
 dependem do B; as do RF26 com os intervalos, sim (A1).
 
+## Execução congelada (pacote 15): o estudo num comando, a repetição e a *tag* com as previsões
+
+```bash
+python -m avaliacao --fase 3
+```
+
+Sem `--medida`, a Fase 3 é a execução congelada (RNF1, história 1: "rodar o estudo com um comando"). Exige *commit*
+limpo e confere a *tag* do manifesto; depois, **antes de qualquer cálculo**, as guardas da Fase 3 (versão do NumPy,
+regra de decisão, estabilidade, T9 e verificações): manifesto errado não gasta a etapa A. Roda a etapa A da Fase 2 (a
+seleção refeita e conferida contra a *tag*, as 22 janelas dos quatro modelos e a linha de base), registrada em
+`execucoes.tsv` com o comando `python -m avaliacao --fase 3  # etapa A`, e, no mesmo processo, a etapa B da Fase 3 em
+`medida/`, registrada com `# etapa B`. Grava em `saidas/fase3-<início>-<commit>/`. A etapa A da congelada também serve de
+origem para `--fase 2 --medida` e `--fase 3 --medida` (a âncora aceita as duas formas de etapa A). Com B = 100.000, ~7 min
+de etapa A e ~15 min de etapa B.
+
+**Tabelas em LaTeX (RF16, RF17).** Toda etapa B da Fase 3 grava também `tabela-medida.tex` e `tabela-por-ativo.tex`: só
+o `tabular` (com `booktabs`), sem legenda, rótulo nem ambiente flutuante, que ficam no texto (plano §8, P2). A da medida
+tem uma linha por modelo (as duas AB, as distâncias a 50%, *d*, amplitude e desvio-padrão de *d* entre sementes, os três
+intervalos, o descarte e o desfecho com as marcas) e duas linhas a mais, com os ativo-dias de teste e a taxa-base de cada
+tipo de dia (`3-1-desenho.tex`). A por ativo dá as duas AB e *d* de cada modelo em cada ativo, na ordem dos modelos da
+tabela. Números em pontos percentuais, duas casas, vírgula decimal (`{,}`), sinal de menos (`$-$`) e ponto de milhar
+nos ativo-dias, ao par a partir de `repr`; os intervalos são os da tabela da medida (o `Decimal` da regra); os
+desfechos com os nomes do texto ("equivalência dentro da margem", "não estimável"...); "--" onde não há valor
+(crítica do pacote 15, A6). O rodapé vem depois do `\end{tabular}`, como parágrafo que quebra linha, e cita o *commit*
+das etapas, a *tag* da execução (só na congelada: `execucao-congelada-v1`, criada depois sobre o *commit* que leva
+`congelada/`) e a *tag* do manifesto (ADR-0013, item 4: "o commit e a tag da execução"; A5), com a nota de que *d* é
+calculado antes do arredondamento e pode diferir em 0,01 da diferença das AB impressas. Sem pasta nem horário: duas
+execuções do mesmo *commit* dão as mesmas tabelas. A largura (13 colunas) fica para o layout do texto.
+
+**Repetição e comparação** (plano §2; crítica do pacote 13, A3):
+
+```bash
+python -m avaliacao --comparar saidas/fase3-<a> saidas/fase3-<b>
+```
+
+Confere cada pasta contra os próprios `SHA256SUMS` (da etapa A e de `medida/`): arquivo listado ausente ou com outro
+SHA-256 e arquivo fora das listas param (crítica do pacote 15, A2). Recusa a mesma pasta nos dois argumentos. Depois,
+compara as duas arquivo a arquivo e para se algum diferir além do que pode diferir: o relatório da etapa B (horários,
+duração e máquina) e, em `etapa-a.json`, só os campos `inicio`, `fim` e `maquina`. Não confere o registro (o
+`--congelar` confere) e não grava nada.
+
+**A *tag* (G4, decisão do autor de 08/11/2026), na ordem do ADR-0015** (o registro entra no *commit* antes da *tag*):
+
+```bash
+python -m avaliacao --fase 3
+python -m avaliacao --fase 3
+git add execucoes.tsv && git commit -m 'docs: registro das duas execucoes congeladas'
+python -m avaliacao --congelar saidas/fase3-<a> saidas/fase3-<b>
+git add congelada && git commit -m 'docs: previsoes e resultados da execucao congelada'
+git tag -a execucao-congelada-v1 -F congelada/mensagem-tag.txt
+git push origin HEAD && git push origin execucao-congelada-v1
+```
+
+`--congelar` para, sem gravar nada, se (A2, A3): as duas pastas forem a mesma ou apontarem para a mesma etapa A
+registrada; houver código fora de commit; `execucoes.tsv` tiver mudança fora de commit; alguma das duas não tiver as
+linhas `--fase 3  # etapa A` e `# etapa B` em `execucoes.tsv` com os `SHA256SUMS` registrados, arquivo adulterado ou
+fora das listas; o *commit* das execuções não for ancestral de HEAD ou o código (`src`, `manifesto.toml`,
+`eventos.csv`, `pyproject.toml`, `requirements.lock`) tiver mudado entre ele e HEAD; as duas diferirem além do
+relatório. Então grava em `congelada/` (versionada, `-text` no `.gitattributes`), primeiro numa pasta temporária,
+renomeada no fim (A9): as três previsões (`previsoes-teste.csv`, `previsoes-validacao.csv`,
+`previsoes-linha-de-base.csv`) **sem a coluna `rotulo`**, cada campo restante byte a byte, comprimidas com gzip sem data
+nem nome (os mesmos bytes com a mesma zlib; este Python usa a zlib-ng; ~7 MiB das ~148 MiB); `etapa-a.json`,
+`selecao.csv`, `contagem-por-ativo.csv` e `ab-validacao-por-semente.csv`; em `medida/`, a lista fechada do que a etapa B
+grava (as tabelas, as `.tex`, os intervalos, as retiradas, o T9, os desfechos, as verificações e o relatório; arquivo
+fora da lista para; A7); os `SHA256SUMS` registrados das duas etapas (`SHA256SUMS-etapa-a`,
+`medida/SHA256SUMS-etapa-b`); `mensagem-tag.txt` e o `SHA256SUMS` da pasta. **Ficam de fora** `saltos-marcados.csv`
+(saltos de preço) e `proventos-listados.csv` (valores de provento): os termos da B3 não autorizam publicar dados nem
+séries derivadas (`docs/pesquisa/conferencias-pacote-2-2026-11-03.md`, §2, no repositório do texto). O relatório vai:
+desde o pacote 15, a seção dos proventos listados dá ativo, data "com" e tipos, sem o valor (A4). Só passam as colunas
+da lista fechada `congelada.COLUNAS_DA_TAG`; coluna nova para a exportação (RNF3). `estado_100`, `estado_250` e o escore
+da linha de base (a taxa de "sobe" do treino por ativo e janela) vão, para reconferir o RF25 e o RF39 (decisão do autor
+de 10/11, A7). A mensagem traz o *commit* completo, a *tag* do manifesto, as duas pastas, o SHA-256 dos quatro
+`SHA256SUMS`, a comparação, se as previsões são iguais às da última etapa A da Fase 2 registrada (A9) e, por arquivo de
+previsões, o SHA-256 do original (com rótulo, o registrado) e o do sem rótulo, com o número de linhas. O nome da *tag*
+(`congelada.TAG_CONGELADA`) e a pasta ficam no código, porque o manifesto está congelado pela `manifesto-v3`; um conserto
+depois da *tag* roda outra congelada, refaz `congelada/` e cria a `-v2` (ADR-0013, §6e).
+
+Quem tem os dados da B3 confere a *tag* rodando a congelada: as previsões refeitas têm de ter o SHA-256 do original
+registrado na mensagem. Recolocar o rótulo nas previsões da *tag* para refazer só a etapa B, sem treinar (história 6),
+não tem comando neste pacote.
+
+**Arquivos versionados sem preço (RNF3; crítica do pacote 15, A1).** A *tag* aponta para um *commit*, e a árvore dele
+leva tudo o que `git ls-files` lista. Desde o pacote 15, `tests/ouro/gerar_ouro.py` grava `mudancas.csv`,
+`descartes.csv`, `mudancas-sem-salto.csv` e `saltos-marcados.csv` sem `fechamento_com`, `salto`, `provento` e
+`residuo` (as tabelas devolvidas aos testes seguem com elas; nenhum teste lia os valores versionados), e
+`tests/test_rnf3.py` lê o cabeçalho de todo CSV, TSV e CSV comprimido versionado (e de `congelada/`) contra a lista de
+colunas proibidas (`fechamento*`, `abertura*`, `maxima*`, `minima*`, `preco*`, `volume*`, `provento`, `salto`,
+`residuo`, `rotulo`). O histórico anterior a 10/11/2026 tem os três CSV com preço; não foi reescrito (RNF5, prova de
+autoria; ADR-0013, §6e).
+
+Testes: `tests/test_congelada.py` (retirada do rótulo com os outros campos byte a byte; paradas com aspas, CR, coluna fora
+da lista e linha com outro número de campos; gzip sem data nem nome; comparação que aceita só o relatório e os horários
+de `etapa-a.json` e recusa escolha, *commit*, tabela, arquivo a mais, relatório só numa pasta e a mesma pasta;
+conferência de arquivo adulterado, ausente e fora da lista; conteúdo da *tag* com o relatório e sem saltos e proventos,
+mensagem com os `SHA256SUMS` da repetida, lista fechada da etapa B e nada gravado quando para), `tests/test_tex.py`
+(pontos ao par, vírgula e sinal de menos, milhar, desfechos do texto, escape, intervalos, as duas tabelas com o rodapé
+fora do `tabular`, ordem dos modelos), `tests/test_rnf3.py`, as guardas de git em `tests/test_execucao.py`
+(`test_pacote_15_*`: ancestral, código mudado, ramo lateral, registro fora de commit), os `test_pacote_15_*` no comando
+(ordem das chamadas e registro das duas etapas; guarda da Fase 3 antes de treinar; `--medida` sobre a etapa A da
+congelada; a *tag* da execução só nas `.tex` da congelada; duas congeladas comparadas, adulteradas e fora da lista;
+`--congelar` com registro, guardas de procedência e relatório sem valor de provento) e
+`tests/ouro/test_congelada_real.py` (as três previsões reais sem rótulo voltam ao original com a coluna recolocada).
+
 ## Estado
 
 | Fatia | Saída | Situação |
@@ -432,7 +538,7 @@ dependem do B; as do RF26 com os intervalos, sim (A1).
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
 | R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014; medida, escolha de C, tabela de uma linha, relatório e comando único (falta a execução sobre as 22 janelas, depois da *tag* do manifesto) |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | em curso: eventos dos sete ativos (pacote 6), painel conjunto e validações (pacote 7), quatro modelos, sementes, seleção das 12 tentativas e medição de tempo (pacote 8); 22 janelas dos quatro modelos, linha de base, tabela da medida sem intervalo, tabela por ativo, nota, AB por janela e verificações (pacote 9) |
-| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12); T9 e reprodução (pacote 13); verificações dos blocos de 20 e das regras de estado de 100 e 250 (pacote 14) |
+| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12); T9 e reprodução (pacote 13); verificações dos blocos de 20 e das regras de estado de 100 e 250 (pacote 14); execução congelada, tabelas em LaTeX, comparação da repetição e conteúdo da *tag* (pacote 15) |
 
 ## Glossário
 

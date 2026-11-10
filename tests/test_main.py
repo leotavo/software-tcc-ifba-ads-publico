@@ -718,11 +718,20 @@ def test_pacote_11_fase_3_para_antes_de_ler_a_origem_se_a_fronteira_do_manifesto
 
 
 @pytest.mark.rf("RF19")
-def test_pacote_10_fase_3_so_com_medida():
-    with pytest.raises(SystemExit):
-        comando.main(["--fase", "3"])
-    with pytest.raises(SystemExit):
-        comando.main(["--fase", "3", "--ate-selecao", "--medida", "x"])
+def test_pacote_15_fase_3_sem_ate_selecao_e_opcoes_avulsas_sozinhas():
+    """Pacote 15: `--fase 3` sem `--medida` é a congelada; `--ate-selecao` não vale na Fase 3; `--comparar` e
+    `--congelar` vão sem `--fase`."""
+    for argumentos in (
+        ["--fase", "3", "--ate-selecao"],
+        ["--fase", "3", "--ate-selecao", "--medida", "x"],
+        [],
+        ["--comparar", "a", "b", "--fase", "3"],
+        ["--congelar", "a", "b", "--medida", "x"],
+        ["--comparar", "a", "b", "--congelar", "c", "d"],
+        ["--comparar", "a", "b", "--ate-selecao"],  # crítica do pacote 15, M17
+    ):
+        with pytest.raises(SystemExit):
+            comando.main(argumentos)
 
 
 @pytest.mark.rf("RF29", "RNF7")
@@ -1077,3 +1086,276 @@ def test_pacote_14_bloco_de_sensibilidade_maior_que_o_teste_para_antes_do_t9_e_d
     with pytest.raises(ValueError, match="blocos_sensibilidade 41 maior que as 40 datas"):
         comando.main(["--fase", "3", "--medida", str(saida)])
     assert chamados == [] and len(registros) == linhas and not list(saida.parent.glob("fase3-medida-*"))
+
+
+# Pacote 15: a execução congelada (`--fase 3` sem `--medida`), as tabelas em LaTeX, `--comparar` e `--congelar`.
+
+ARQUIVOS_DA_ETAPA_B_FASE_3 = {
+    "tabela-medida.csv",
+    "tabela-medida.tex",
+    "tabela-por-ativo.csv",
+    "tabela-por-ativo.tex",
+    "nota-precisao-recall.csv",
+    "ab-por-janela.csv",
+    "verificacoes.csv",
+    "intervalos.csv",
+    "replicas.csv",
+    "retiradas.csv",
+    "desfechos.csv",
+    "t9.csv",
+    "intervalos-blocos-10.csv",
+    "relatorio-execucao.md",
+    "SHA256SUMS",
+}
+
+
+def _congelada(fase_2_registrada, monkeypatch, nome: str):
+    """Roda `--fase 3` (a congelada) sobre os espiões da Fase 2, com o manifesto pequeno, e renomeia a pasta para
+    `nome` (a próxima execução pode cair no mesmo segundo). Devolve as chamadas desta execução e a pasta."""
+    chamadas, _, saida = fase_2_registrada
+    antes = len(chamadas)
+    comando.main(["--fase", "3"])
+    (pasta,) = saida.parent.glob("fase3-2*")
+    return chamadas[antes:], pasta.rename(saida.parent / nome)
+
+
+def _registro_renomeado(registros, de: str, para: str) -> None:
+    """Reescreve no `execucoes.tsv` temporário a `saida` das linhas da pasta renomeada (como se tivesse esse nome)."""
+    caminho = comando.REGISTRO
+    texto = caminho.read_text("utf-8").replace(f"/{de}/", f"/{para}/")
+    caminho.write_text(texto, "utf-8", newline="\n")
+    for linha in registros:
+        linha["saida"] = linha["saida"].replace(f"/{de}/", f"/{para}/")
+
+
+@pytest.fixture
+def congelada_registrada(fase_2_registrada, monkeypatch):
+    _fase_3_pequena(monkeypatch)
+    _, registros, saida = fase_2_registrada
+    linhas = len(registros)
+    chamadas, pasta = _congelada(fase_2_registrada, monkeypatch, "congelada-1")
+    novos = registros[linhas:]
+    original = next(p for p in (r["saida"].split("/")[-2] for r in novos[:1]))
+    _registro_renomeado(novos, original, "congelada-1")
+    return chamadas, novos, pasta
+
+
+@pytest.mark.rf("RNF1", "RNF7", "RF16", "RF17", "RF29")
+def test_pacote_15_congelada_roda_a_etapa_a_e_a_etapa_b_da_fase_3_com_um_comando(congelada_registrada):
+    chamadas, registros, pasta = congelada_registrada
+    codigos = tuple(comando.manifesto.carregar()["ativos"]["codigos"])
+    assert chamadas[:3] == ["tag", "ensaio dos modelos", ("conferir", chamadas[2][1], "a" * 64, 12)]
+    assert chamadas[3:] == [
+        ("painel", None, codigos),
+        "saltos",
+        "listados",
+        ("teste", "painel inteiro"),
+        ("base", "painel inteiro"),
+    ]
+    assert [r["comando"] for r in registros] == [
+        "python -m avaliacao --fase 3  # etapa A",
+        "python -m avaliacao --fase 3  # etapa B",
+    ]
+    assert registros[0]["saida"].endswith("congelada-1/SHA256SUMS")
+    assert registros[1]["saida"].endswith("congelada-1/medida/SHA256SUMS")
+    assert {p.name for p in pasta.iterdir()} >= {"previsoes-teste.csv", "etapa-a.json", "SHA256SUMS", "medida"}
+    assert {p.name for p in (pasta / "medida").iterdir()} == ARQUIVOS_DA_ETAPA_B_FASE_3
+    assert hashlib.sha256((pasta / "SHA256SUMS").read_bytes()).hexdigest() == registros[0]["saida_sha256"]
+    somas_b = (pasta / "medida" / "SHA256SUMS").read_text("utf-8")
+    assert "tabela-medida.tex" in somas_b and "tabela-por-ativo.tex" in somas_b
+    tex = (pasta / "medida" / "tabela-medida.tex").read_text("utf-8")
+    assert tex.count("commit abc1234;") == 2 and "(etapa A)" not in tex  # o mesmo commit nas duas etapas, uma vez
+    assert "tag da execução execucao-congelada-v1; tag do manifesto manifesto-v3" in tex  # crítica do pacote 15, A5
+    assert r"Regressão logística & " in tex
+    relatorio = (pasta / "medida" / "relatorio-execucao.md").read_text("utf-8")
+    assert "python -m avaliacao --fase 3  # etapa B" in relatorio and "tabelas em .tex" not in relatorio
+    (linha_petr4,) = [linha for linha in relatorio.splitlines() if "PETR4" in linha and "RENDIMENTO" in linha]
+    assert "0.1" not in linha_petr4 and "valor" not in relatorio.split("Proventos listados")[1].split("##")[0]  # A4
+
+
+@pytest.mark.rf("RF16", "RF29")
+def test_pacote_15_medida_cita_so_a_tag_do_manifesto(fase_2_registrada, monkeypatch):
+    """Crítica do pacote 15, A5: a tag da execução só aparece nas tabelas da congelada."""
+    _, _, saida = fase_2_registrada
+    _fase_3_pequena(monkeypatch)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    tex = (fase_3 / "tabela-por-ativo.tex").read_text("utf-8")
+    assert "commit abc1234; tag do manifesto manifesto-v3" in tex and "tag da execução" not in tex
+
+
+@pytest.mark.rf("RNF7", "RF31")
+def test_pacote_15_congelada_para_antes_de_treinar_se_o_manifesto_da_fase_3_mudar(fase_2_registrada, monkeypatch):
+    chamadas, registros, saida = fase_2_registrada
+    linhas, antes = len(registros), len(chamadas)
+    valores = comando.manifesto.carregar()
+    valores["t9"]["permuta"] = "rotulos do teste, um a um"
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    with pytest.raises(ValueError, match=r"\[t9\] permuta"):
+        comando.main(["--fase", "3"])
+    assert chamadas[antes:] == ["tag"] and len(registros) == linhas
+    assert not list(saida.parent.glob("fase3-*"))
+
+
+@pytest.mark.rf("RNF1", "RF29")
+def test_pacote_15_medida_aceita_a_etapa_a_da_congelada_e_refaz_as_mesmas_tabelas(congelada_registrada):
+    _, registros, pasta = congelada_registrada
+    comando.main(["--fase", "3", "--medida", str(pasta)])
+    (refeita,) = pasta.parent.glob("fase3-medida-*")
+    texs = {"tabela-medida.tex", "tabela-por-ativo.tex"}
+    for nome in ARQUIVOS_DA_ETAPA_B_FASE_3 - {"relatorio-execucao.md", "SHA256SUMS"} - texs:
+        assert (refeita / nome).read_bytes() == (pasta / "medida" / nome).read_bytes(), nome
+    for nome in texs:  # a --medida não cita a tag da execução (crítica do pacote 15, A5); o resto é igual
+        sem_tag = (pasta / "medida" / nome).read_text("utf-8").replace("; tag da execução execucao-congelada-v1", "")
+        assert (refeita / nome).read_text("utf-8") == sem_tag, nome
+
+
+@pytest.mark.rf("RNF1", "RF35")
+def test_pacote_15_duas_congeladas_comparam_iguais_salvo_o_relatorio_e_os_horarios(
+    congelada_registrada, fase_2_registrada, monkeypatch, capsys
+):
+    _, _, primeira = congelada_registrada
+    _, segunda = _congelada(fase_2_registrada, monkeypatch, "congelada-2")
+    comando.main(["--comparar", str(primeira), str(segunda)])
+    saida = capsys.readouterr().out
+    assert "medida/relatorio-execucao.md" in saida and "iguais byte a byte" in saida
+    comparacao = comando.congelada.comparar(primeira, segunda).set_index("arquivo")
+    diferentes = set(comparacao.index[comparacao["igual"] == "nao"])
+    assert diferentes <= {"medida/relatorio-execucao.md", "etapa-a.json"}
+    assert (comparacao["aceito"] == "sim").all() and "medida/tabela-medida.tex" in comparacao.index
+    with pytest.raises(RuntimeError, match="outra execução"):  # crítica do pacote 15, A2
+        comando.main(["--comparar", str(primeira), str(primeira.parent / "." / primeira.name)])
+    intervalos = segunda / "medida" / "intervalos.csv"
+    original = intervalos.read_bytes()
+    intervalos.write_bytes(original.replace(b"logistica", b"logistic4", 1))  # sem refazer o SHA256SUMS
+    with pytest.raises(RuntimeError, match="medida/intervalos.csv ausente ou diferente"):
+        comando.main(["--comparar", str(primeira), str(segunda)])
+    (segunda / "medida" / "SHA256SUMS").write_text(  # refeito: as listas diferem, e a comparação pega
+        comando.sha256_dos_arquivos(segunda / "medida"), "utf-8", newline="\n"
+    )
+    with pytest.raises(RuntimeError, match="diferem além do relatório: medida/intervalos.csv"):
+        comando.main(["--comparar", str(primeira), str(segunda)])
+    (primeira / "copia-solta.csv").write_bytes(b"x\n")
+    with pytest.raises(RuntimeError, match="fora dos SHA256SUMS"):
+        comando.main(["--comparar", str(primeira), str(segunda)])
+
+
+def _congelar_com_espioes(monkeypatch, tmp_path):
+    """`PASTA_DA_TAG` temporária e espiões das guardas de git (crítica do pacote 15, A3): o repositório do teste não
+    é git. Devolve o destino e as chamadas das guardas."""
+    destino = tmp_path / "tag"
+    guardas = []
+    monkeypatch.setattr(comando, "PASTA_DA_TAG", destino)
+    monkeypatch.setattr(comando, "registro_no_commit", lambda: guardas.append("registro"))
+    monkeypatch.setattr(comando, "codigo_da_execucao", lambda commit: guardas.append(("codigo", commit)) or "f" * 40)
+    return destino, guardas
+
+
+@pytest.mark.rf("RNF3", "RNF1", "RF29")
+def test_pacote_15_congelar_confere_o_registro_e_grava_a_tag_sem_rotulo(
+    congelada_registrada, fase_2_registrada, monkeypatch, tmp_path, capsys
+):
+    import gzip
+
+    _, registros, primeira = congelada_registrada
+    linhas = len(registros)
+    _, todos, saida_fase_2 = fase_2_registrada
+    antes = len(todos)
+    _, segunda = _congelada(fase_2_registrada, monkeypatch, "congelada-2")
+    nome_original = todos[antes]["saida"].split("/")[-2]
+    destino, guardas = _congelar_com_espioes(monkeypatch, tmp_path)
+    with pytest.raises(RuntimeError, match="nenhuma etapa A"):  # a segunda ainda com o nome de antes no registro
+        comando.main(["--congelar", str(primeira), str(segunda)])
+    assert not destino.exists()
+    _registro_renomeado(todos[antes:], nome_original, "congelada-2")
+    comando.main(["--congelar", str(primeira), str(segunda)])
+    saida = capsys.readouterr().out
+    assert "git tag -a execucao-congelada-v1 -F" in saida and "git push origin execucao-congelada-v1" in saida
+    assert guardas[-2:] == ["registro", ("codigo", "abc1234")]  # a guarda do registro vem antes das pastas
+    teste = (primeira / "previsoes-teste.csv").read_text("utf-8").splitlines()
+    sem = gzip.decompress((destino / "previsoes-teste.csv.gz").read_bytes()).decode().splitlines()
+    indice = teste[0].split(",").index("rotulo")
+    assert len(sem) == len(teste) and "rotulo" not in sem[0].split(",")
+    assert all(
+        s.split(",") == t.split(",")[:indice] + t.split(",")[indice + 1 :] for s, t in zip(sem, teste, strict=True)
+    )
+    relatorio = (destino / "medida" / "relatorio-execucao.md").read_bytes()  # A4: o relatório vai
+    assert relatorio == (primeira / "medida" / "relatorio-execucao.md").read_bytes()
+    assert not (destino / "saltos-marcados.csv").exists() and not (destino / "proventos-listados.csv").exists()
+    assert (destino / "medida" / "tabela-medida.tex").read_bytes() == (
+        primeira / "medida" / "tabela-medida.tex"
+    ).read_bytes()
+    mensagem = (destino / "mensagem-tag.txt").read_text("utf-8")
+    assert f"commit = {'f' * 40}\n" in mensagem and "tag_manifesto = manifesto-v3" in mensagem
+    assert f"etapa_a_sha256sums = {registros[0]['saida_sha256']}" in mensagem
+    assert f"etapa_b_sha256sums = {registros[1]['saida_sha256']}" in mensagem
+    assert f"previsoes_comparadas_com = {saida_fase_2.as_posix()}" in mensagem  # A9: contra a última Fase 2
+    assert "previsoes_iguais = sim" in mensagem and "previsões iguais às de" in saida
+    assert "repetida = congelada-2" in mensagem and len(registros) == linhas
+
+
+@pytest.mark.rf("RNF1", "RNF3")
+def test_pacote_15_congelar_para_sem_gravar_nas_guardas_de_procedencia(
+    congelada_registrada, fase_2_registrada, monkeypatch, tmp_path
+):
+    """Crítica do pacote 15, A2, A3 e A8 (M09, M10, M24): mesma pasta, mesma etapa A, Fase 2 no lugar da congelada,
+    registro ou código fora do commit e arquivo adulterado param `--congelar` sem gravar nada."""
+    import shutil
+
+    from avaliacao.execucao import registrar
+
+    _, registros, primeira = congelada_registrada
+    _, todos, saida_fase_2 = fase_2_registrada
+    destino, _ = _congelar_com_espioes(monkeypatch, tmp_path)
+
+    def para(*pastas, match):
+        with pytest.raises(RuntimeError, match=match):
+            comando.main(["--congelar", *map(str, pastas)])
+        assert not destino.exists()
+
+    para(primeira, primeira, match="outra execução")
+    para(saida_fase_2, primeira, match="nenhuma linha 'python -m avaliacao --fase 3  # etapa A'")  # M24
+    copia = shutil.copytree(primeira, primeira.parent / "copia")  # a mesma etapa A registrada duas vezes
+    for linha in registros:
+        registrar({**linha, "saida": linha["saida"].replace("/congelada-1/", "/copia/")}, comando.REGISTRO)
+    para(primeira, copia, match="mesma etapa A registrada")
+
+    def falha(*args):
+        raise RuntimeError("guarda plantada")
+
+    monkeypatch.setattr(comando, "registro_no_commit", falha)
+    para(primeira, copia, match="guarda plantada")
+    monkeypatch.setattr(comando, "registro_no_commit", lambda: None)
+    _, segunda = _congelada(fase_2_registrada, monkeypatch, "congelada-2")
+    _registro_renomeado(todos[-2:], todos[-2]["saida"].split("/")[-2], "congelada-2")
+    monkeypatch.setattr(comando, "codigo_da_execucao", falha)
+    para(primeira, segunda, match="guarda plantada")
+    monkeypatch.setattr(comando, "codigo_da_execucao", lambda commit: "f" * 40)
+    tabela = segunda / "medida" / "tabela-medida.csv"
+    tabela.write_bytes(tabela.read_bytes() + b"\n")  # M10: sem refazer o SHA256SUMS
+    para(primeira, segunda, match="tabela-medida.csv ausente ou diferente")
+    (segunda / "medida" / "SHA256SUMS").write_text(  # M09: refeito, mas diferente do registrado
+        comando.sha256_dos_arquivos(segunda / "medida"), "utf-8", newline="\n"
+    )
+    para(primeira, segunda, match="medida/SHA256SUMS: SHA256SUMS diferente do registrado")
+
+
+@pytest.mark.rf("RNF1")
+def test_pacote_15_previsoes_contra_a_ultima_fase_2_dizem_quais_mudaram(congelada_registrada, fase_2_registrada):
+    """Crítica do pacote 15, A9: a congelada diz se as previsões são as da última etapa A da Fase 2 registrada."""
+    _, _, primeira = congelada_registrada
+    _, _, saida_fase_2 = fase_2_registrada
+    assert comando._previsoes_contra_a_ultima_fase_2(primeira)["previsoes_iguais"] == "sim"
+    somas = saida_fase_2 / "SHA256SUMS"
+    linhas = somas.read_text("utf-8").splitlines()
+    trocadas = ["0" * 64 + linha[64:] if linha.endswith("previsoes-teste.csv") else linha for linha in linhas]
+    somas.write_text("\n".join(trocadas) + "\n", "utf-8", newline="\n")
+    resposta = comando._previsoes_contra_a_ultima_fase_2(primeira)
+    assert resposta == {
+        "previsoes_comparadas_com": saida_fase_2.as_posix(),
+        "previsoes_iguais": "nao (previsoes-teste.csv)",
+    }
+    somas.unlink()
+    assert comando._previsoes_contra_a_ultima_fase_2(primeira)["previsoes_comparadas_com"].endswith(
+        "(ausente do disco)"
+    )
