@@ -25,6 +25,12 @@ etapa B dão os mesmos arquivos, salvo o relatório, que traz horários, duraç�
 fora dos 12 intervalos (`sensibilidade.py`): d nas regras de estado alternativas (RF25) e os intervalos com blocos de
 20, com os episódios de cada tipo de dia (RF26), em `verificacoes.csv` e `intervalos-blocos-<n>.csv`; se a categoria
 muda com os blocos de 20, a célula do desfecho na tabela da medida leva a marca.
+
+Pacote 15: `--fase 3` sem `--medida` é a execução congelada, o estudo num comando (RNF1, história 1): as guardas da
+Fase 3 antes de qualquer cálculo, a etapa A (registrada) e a etapa B da Fase 3 na subpasta `medida/`, cada uma com a sua
+linha em `execucoes.tsv`; a Fase 3 grava também as duas tabelas do texto em LaTeX (RF16, RF17). `--comparar A B`
+confere duas execuções congeladas pelos `SHA256SUMS` (só o relatório pode diferir; `congelada.py`), e `--congelar A B`
+grava em `congelada/` o conteúdo da *tag* (previsões sem rótulo, G4) e a mensagem dela.
 """
 
 import argparse
@@ -39,12 +45,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from avaliacao import centragem, desfecho, intervalo, manifesto, sensibilidade
+from avaliacao import centragem, congelada, desfecho, intervalo, manifesto, sensibilidade
 from avaliacao.execucao import (
     ATIVO,
     MODELO,
     REGISTRO,
     SAIDAS,
+    codigo_da_execucao,
     colunas_estado,
     commit_limpo,
     conferir_escolhas_da_tag,
@@ -63,6 +70,7 @@ from avaliacao.execucao import (
     proventos_listados,
     referencias_do_ajuste,
     registrar,
+    registro_no_commit,
     sha256_dos_atributos,
     versoes,
 )
@@ -81,7 +89,14 @@ from avaliacao.medida import (
     tabela_por_ativo,
     verificacoes,
 )
-from avaliacao.saidas import relatorio, relatorio_fase_2, sha256_dos_arquivos, tabela_medida
+from avaliacao.saidas import (
+    relatorio,
+    relatorio_fase_2,
+    sha256_dos_arquivos,
+    tabela_medida,
+    tex_tabela_medida,
+    tex_tabela_por_ativo,
+)
 
 TAG_MANIFESTO = manifesto.carregar()["estudo"]["tag"]  # ADR-0013, §6e, acréscimo (f); nome só no manifesto (A10)
 FORA_FASE_1 = [
@@ -94,11 +109,10 @@ FORA_FASE_2 = [
     "intervalos, réplicas descartadas e desfecho (Fase 3, pacotes 10 e 11); as colunas saem vazias na tabela",
     "teste de estabilidade (pacote 12), T9 e reprodução (pacote 13)",
     "verificações das regras de estado de 100 e 250 e dos blocos de 20 (pacote 14), sobre estas mesmas previsões",
-    "tabelas em .tex (com as colunas da Fase 3)",
+    "tabelas em .tex (Fase 3)",
     "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
 ]
 FORA_FASE_3 = [
-    "tabelas em .tex (pacote 15)",
     "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
 ]
 COLUNAS_RETIRADAS_MD = [
@@ -250,9 +264,13 @@ def fase_1(ate_selecao: bool) -> None:
     print(f"AB alta {medida['ab_alta']:.4f}; AB baixa {medida['ab_baixa']:.4f}; d {medida['d']:+.4f}; em {pasta.name}")
 
 
-def fase_3(medida: Path) -> None:
-    """Fase 3 (pacote 10): só a etapa B, com intervalos, a partir da etapa A registrada da Fase 2."""
-    fase_3_medida(medida)
+def fase_3(medida: Path | None) -> None:
+    """Fase 3: só a etapa B a partir de uma etapa A registrada (`--medida`, pacotes 10 a 14) ou a execução congelada,
+    etapa A e etapa B (pacote 15)."""
+    if medida is None:
+        fase_3_congelada()
+    else:
+        fase_3_medida(medida)
 
 
 def fase_2(ate_selecao: bool, medida: Path | None = None) -> None:
@@ -269,8 +287,11 @@ def fase_2(ate_selecao: bool, medida: Path | None = None) -> None:
 # disco, conferidas contra a linha da etapa A em `execucoes.tsv`, e grava numa pasta própria. O comando no registro vai
 # na forma executável, com o marcador da etapa como comentário.
 COMANDO_FASE_2 = "python -m avaliacao --fase 2"
+COMANDO_FASE_3 = "python -m avaliacao --fase 3"  # a execução congelada (pacote 15)
 MARCA_ETAPA_A = "  # etapa A"
 MARCA_ETAPA_B = "  # etapa B"
+ETAPAS_A = (COMANDO_FASE_2 + MARCA_ETAPA_A, COMANDO_FASE_3 + MARCA_ETAPA_A)  # origens aceitas pela etapa B
+PASTA_DA_TAG = manifesto.RAIZ / "congelada"  # o que vai para a tag da execução congelada (pacote 15)
 LIDOS_PELA_ETAPA_B = (
     "etapa-a.json",
     "selecao.csv",
@@ -300,13 +321,50 @@ def fase_2_completa() -> None:
     etapa_b_fase_2(origem, pasta / "medida", valores, commit, COMANDO_FASE_2 + MARCA_ETAPA_B)
 
 
-def etapa_a_fase_2(pasta: Path, valores: dict, campos: dict, tag: dict, commit: str, inicio: datetime) -> None:
+def fase_3_congelada() -> None:
+    """`--fase 3` sem `--medida` (pacote 15): a execução congelada, o estudo num comando (RNF1, história 1).
+
+    *Commit* limpo, *tag* do manifesto e as guardas da Fase 3 (gerador, regra de decisão, estabilidade, T9 e
+    verificações) antes de qualquer cálculo; depois, a etapa A da Fase 2, registrada com o comando da Fase 3, e, no
+    mesmo processo, a etapa B da Fase 3 em `medida/`. Grava em `saidas/fase3-<início>-<commit>/`.
+    """
+    commit = commit_limpo()
+    tag = conferir_tag_do_manifesto(TAG_MANIFESTO)  # antes de qualquer cálculo (RNF7; ADR-0015)
+    valores = manifesto.carregar()
+    _conferencias_da_fase_3(valores)  # antes de treinar: manifesto errado não gasta a etapa A
+    campos = ler_mensagem_da_tag_dos_modelos(tag["mensagem"], list(valores["grade"]))
+    inicio = datetime.now().astimezone()
+    pasta = SAIDAS / f"fase3-{inicio:%Y%m%dT%H%M%S}-{commit}"
+    pasta.mkdir(parents=True)
+    etapa_a_fase_2(pasta, valores, campos, tag, commit, inicio, COMANDO_FASE_3 + MARCA_ETAPA_A)
+    origem = conferir_origem_da_etapa_b(pasta)
+    etapa_b_fase_2(
+        origem,
+        pasta / "medida",
+        valores,
+        commit,
+        COMANDO_FASE_3 + MARCA_ETAPA_B,
+        fase=3,
+        tag_execucao=congelada.TAG_CONGELADA,
+    )
+
+
+def etapa_a_fase_2(
+    pasta: Path,
+    valores: dict,
+    campos: dict,
+    tag: dict,
+    commit: str,
+    inicio: datetime,
+    comando: str = COMANDO_FASE_2 + MARCA_ETAPA_A,
+) -> None:
     """Etapa A da Fase 2: seleção refeita e conferida contra a *tag*; só então o painel inteiro e as previsões.
 
     Ordem: seleção no painel canônico cortado antes de 2015 e conferência de valor, `selecao.csv`, matriz de atributos e
     tentativas (`conferir_escolhas_da_tag`); painel inteiro dos sete ativos; alarme de saltos; proventos listados;
     previsões dos quatro (sementes conferidas) e da linha de base. Grava `etapa-a.json` com o que a etapa B precisa e
-    não está nos CSV, o `SHA256SUMS` da pasta e uma linha em `execucoes.tsv`.
+    não está nos CSV, o `SHA256SUMS` da pasta e uma linha em `execucoes.tsv` com `comando` (o da Fase 2 ou, na execução
+    congelada, o da Fase 3; pacote 15).
     """
     estado = colunas_estado(valores)[0]
     validacao, aquecimento, contagem, painel_cortado = ensaio_validacao_dos_modelos(valores)
@@ -356,7 +414,7 @@ def etapa_a_fase_2(pasta: Path, valores: dict, campos: dict, tag: dict, commit: 
     (pasta / "etapa-a.json").write_text(json.dumps(resumo, ensure_ascii=False, indent=2) + "\n", "utf-8", newline="\n")
     (pasta / "SHA256SUMS").write_text(sha256_dos_arquivos(pasta), "utf-8", newline="\n")
     linhas = len(validacao) + len(teste) + len(base)
-    _registrar(inicio, commit, COMANDO_FASE_2 + MARCA_ETAPA_A, pasta, aquecimento_todo, linhas, refs)
+    _registrar(inicio, commit, comando, pasta, aquecimento_todo, linhas, refs)
 
 
 def _ler_registro() -> list[dict]:
@@ -369,19 +427,18 @@ def _ler_registro() -> list[dict]:
 def conferir_origem_da_etapa_b(pasta: Path) -> Path:
     """Para se a pasta não for de uma etapa A registrada e intacta; devolve a pasta (painel 92, X**).
 
-    A âncora é a linha de etapa A em `execucoes.tsv` cujo `saida` é `<pasta>/SHA256SUMS`: o SHA-256 desse arquivo tem de
+    A âncora é a linha de etapa A (da Fase 2 ou da execução congelada, `ETAPAS_A`; pacote 15) em `execucoes.tsv` cujo
+    `saida` é `<pasta>/SHA256SUMS`: o SHA-256 desse arquivo tem de
     ser o `saida_sha256` dela, e cada arquivo listado nele tem de ter o SHA-256 listado. Só os arquivos listados são
     conferidos, sem recalcular a pasta (que pode já ter `medida/`); cada arquivo que a etapa B lê tem de estar na lista.
     """
     somas = pasta / "SHA256SUMS"
     saida = _relativo(somas)
-    linhas = [
-        linha
-        for linha in _ler_registro()
-        if linha["saida"] == saida and linha["comando"] == COMANDO_FASE_2 + MARCA_ETAPA_A
-    ]
+    linhas = [linha for linha in _ler_registro() if linha["saida"] == saida and linha["comando"] in ETAPAS_A]
     if not linhas:
-        raise RuntimeError(f"{saida}: nenhuma etapa A da Fase 2 registrada em {REGISTRO.name} com esta saída")
+        raise RuntimeError(
+            f"{saida}: nenhuma etapa A (Fase 2 ou congelada) registrada em {REGISTRO.name} com esta saída"
+        )
     if not somas.exists() or hashlib.sha256(somas.read_bytes()).hexdigest() != linhas[-1]["saida_sha256"]:
         raise RuntimeError(f"{saida}: SHA256SUMS diferente do registrado na etapa A")
     listados = {}
@@ -419,7 +476,15 @@ def _previsoes_lidas(caminho: Path) -> pd.DataFrame:
     )
 
 
-def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comando: str, fase: int = 2) -> None:
+def etapa_b_fase_2(
+    origem: Path,
+    saida: Path,
+    valores: dict,
+    commit: str,
+    comando: str,
+    fase: int = 2,
+    tag_execucao: str = "",
+) -> None:
     """Etapa B da Fase 2 a partir das previsões gravadas e conferidas: tabelas sem intervalo, verificações e relatório.
 
     Com `fase=3` (pacote 10), acrescenta os intervalos.
@@ -429,7 +494,8 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
     precisão e *recall*, a AB por janela, as verificações, o relatório e o `SHA256SUMS` de `saida`, e uma linha em
     `execucoes.tsv`. Na Fase 3, também `intervalos.csv`, `replicas.csv`, `retiradas.csv`, `desfechos.csv`, `t9.csv` e
     `intervalos-blocos-<n>.csv`, as colunas de intervalo, descarte e desfecho da tabela preenchidas e as linhas do
-    RF25 e do RF26 no fim de `verificacoes.csv`; a saída da Fase 2 não muda.
+    RF25 e do RF26 no fim de `verificacoes.csv`; a saída da Fase 2 não muda. Pacote 15: na Fase 3, as duas tabelas
+    em LaTeX, que citam `tag_execucao` quando a etapa B é a da execução congelada.
     """
     inicio = datetime.now().astimezone()
     resumo = json.loads((origem / "etapa-a.json").read_text("utf-8"))
@@ -498,7 +564,12 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
             linha["desfecho"] += marcas_blocos[linha["modelo"]] + marca_t9  # pacote 14: nota obrigatória (RF26)
     tabela = tabela_medida(linhas_tabela)
     tabela.to_csv(saida / "tabela-medida.csv", index=False, lineterminator="\n")
-    tabela_por_ativo(teste, estado).to_csv(saida / "tabela-por-ativo.csv", index=False, lineterminator="\n")
+    por_ativo = tabela_por_ativo(teste, estado)
+    por_ativo.to_csv(saida / "tabela-por-ativo.csv", index=False, lineterminator="\n")
+    if fase == 3:  # pacote 15: as duas tabelas do texto em LaTeX, com o commit e a tag da execução (RF16, RF17)
+        fonte = _fonte_das_tabelas(commit, resumo, tag_execucao)
+        (saida / "tabela-medida.tex").write_text(tex_tabela_medida(tabela, fonte), "utf-8", newline="\n")
+        (saida / "tabela-por-ativo.tex").write_text(tex_tabela_por_ativo(por_ativo, fonte), "utf-8", newline="\n")
     nota_precisao_recall(teste, estado).to_csv(saida / "nota-precisao-recall.csv", index=False, lineterminator="\n")
     ab_por_janela(teste, estado).to_csv(saida / "ab-por-janela.csv", index=False, lineterminator="\n")
     leituras = pd.concat([verificacoes(teste, base, selecao, estado, referencia), *leituras_fase_3], ignore_index=True)
@@ -527,7 +598,7 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
             "verificacoes_md": f"```\n{leituras.to_string(index=False)}\n```",
             "saltos_marcados": len(saltos),
             "listados": len(listados),
-            "listados_md": f"```\n{listados.to_string(index=False)}\n```" if len(listados) else "(nenhuma data)",
+            "listados_md": _listados_sem_valor(listados),
             "aquecimento": resumo["aquecimento"],
             "fora": FORA_FASE_3 if fase == 3 else FORA_FASE_2,
             "vieses": VIESES_NAO_TESTADOS,
@@ -548,6 +619,25 @@ def etapa_b_fase_2(origem: Path, saida: Path, valores: dict, commit: str, comand
         print(f"T9 ({extras['t9_rotulo']}): {extras['t9_resultado']}")
         print(extras["sensibilidade_saida"])
     print(f"em {_relativo(saida)}")
+
+
+def _listados_sem_valor(listados: pd.DataFrame) -> str:
+    """Os proventos listados no relatório com ativo, data "com" e tipos, sem o valor (dado do portal da B3): o relatório
+    vai para a *tag* da execução congelada (crítica do pacote 15, A4). O valor fica em `proventos-listados.csv`."""
+    if not len(listados):
+        return "(nenhuma data)"
+    colunas = [c for c in listados.columns if c != "valor"]
+    return f"```\n{listados[colunas].to_string(index=False)}\n```"
+
+
+def _fonte_das_tabelas(commit: str, resumo: dict, tag_execucao: str = "") -> str:
+    """O que as tabelas citam (`3-1-desenho.tex`; ADR-0013, item 4: "o commit e a tag da execução"): o *commit* das duas
+    etapas (um só, se for o mesmo), a *tag* da execução, na congelada, e a *tag* do manifesto (crítica do pacote 15,
+    A5). A *tag* da execução é criada depois, sobre o *commit* que leva `congelada/`. Sem pasta nem horário: duas
+    execuções do mesmo *commit* dão as mesmas tabelas."""
+    commits = commit if commit == resumo["commit"] else f"{commit} (etapa B), {resumo['commit']} (etapa A)"
+    execucao = f"; tag da execução {tag_execucao}" if tag_execucao else ""
+    return f"commit {commits}{execucao}; tag do manifesto {resumo['tag']}"
 
 
 COLUNAS_T9_MD = [
@@ -679,15 +769,116 @@ def fase_3_medida(origem: Path) -> None:
     commit = commit_limpo()
     conferir_tag_do_manifesto(TAG_MANIFESTO)
     valores = manifesto.carregar()
+    _conferencias_da_fase_3(valores)
+    origem = conferir_origem_da_etapa_b(Path(origem).resolve())
+    saida = SAIDAS / f"fase3-medida-{datetime.now().astimezone():%Y%m%dT%H%M%S}-{commit}"
+    comando = f"python -m avaliacao --fase 3 --medida {_relativo(origem)}"
+    etapa_b_fase_2(origem, saida, valores, commit, comando, fase=3)
+
+
+def _conferencias_da_fase_3(valores: dict) -> None:
+    """As guardas da Fase 3, antes de ler a origem (`--medida`) ou de treinar (congelada; pacote 15)."""
     intervalo.conferir_versao_do_gerador(valores)  # crítica do pacote 10, A2
     desfecho.conferir_manifesto(valores)  # pacote 11: a regra implementada é a do manifesto, antes de ler a origem
     intervalo.conferir_estabilidade(valores)  # pacote 12: idem para as retiradas
     centragem.conferir_t9(valores)  # pacote 13: idem para o T9
     sensibilidade.conferir_sensibilidade(valores)  # pacote 14: idem para as verificações
-    origem = conferir_origem_da_etapa_b(Path(origem).resolve())
-    saida = SAIDAS / f"fase3-medida-{datetime.now().astimezone():%Y%m%dT%H%M%S}-{commit}"
-    comando = f"python -m avaliacao --fase 3 --medida {_relativo(origem)}"
-    etapa_b_fase_2(origem, saida, valores, commit, comando, fase=3)
+
+
+def _linha_registrada(somas: Path, comando: str) -> dict:
+    """A última linha de `execucoes.tsv` com este `comando` e `saida` = `somas`, cujo `saida_sha256` é o do arquivo."""
+    saida = _relativo(somas)
+    linhas = [linha for linha in _ler_registro() if linha["saida"] == saida and linha["comando"] == comando]
+    if not linhas:
+        raise RuntimeError(f"{saida}: nenhuma linha {comando!r} em {REGISTRO.name}")
+    if not somas.is_file() or hashlib.sha256(somas.read_bytes()).hexdigest() != linhas[-1]["saida_sha256"]:
+        raise RuntimeError(f"{saida}: SHA256SUMS diferente do registrado")
+    return linhas[-1]
+
+
+def conferir_execucao_congelada(pasta: Path) -> tuple[dict, dict]:
+    """As linhas da etapa A e da etapa B de uma execução congelada (pacote 15), com os dois `SHA256SUMS` iguais aos
+    registrados, cada arquivo listado neles intacto e nenhum arquivo fora das listas (crítica do pacote 15, A2).
+    Devolve as duas linhas."""
+    conferir_origem_da_etapa_b(pasta)
+    linha_a = _linha_registrada(pasta / "SHA256SUMS", COMANDO_FASE_3 + MARCA_ETAPA_A)
+    linha_b = _linha_registrada(pasta / "medida" / "SHA256SUMS", COMANDO_FASE_3 + MARCA_ETAPA_B)
+    congelada.conferir_arquivos(pasta)
+    return linha_a, linha_b
+
+
+def comparar_congeladas(a: Path, b: Path) -> pd.DataFrame:
+    """`--comparar A B` (pacote 15): confere cada pasta contra os próprios `SHA256SUMS` (arquivo ausente, adulterado ou
+    fora da lista para; A2) e compara as duas, arquivo a arquivo; para se forem a mesma pasta ou se diferirem além do
+    relatório. Não confere o registro (`--congelar` confere) e não grava nada."""
+    a, b = Path(a).resolve(), Path(b).resolve()
+    if a == b:
+        raise RuntimeError(f"{a.name}: a repetição tem de ser outra execução, em outra pasta")
+    congelada.conferir_arquivos(a)
+    congelada.conferir_arquivos(b)
+    tabela = congelada.comparar(a, b)
+    print(tabela[["arquivo", "igual", "aceito", "nota"]].to_string(index=False))
+    congelada.conferir_comparacao(tabela)
+    print(f"{len(tabela)} arquivos; iguais byte a byte salvo os aceitos acima")
+    return tabela
+
+
+def _previsoes_contra_a_ultima_fase_2(pasta: Path) -> dict[str, str]:
+    """As três previsões da congelada contra as da última etapa A da Fase 2 registrada (crítica do pacote 15, A9): diz
+    se algum número já circulado mudou. Sem a pasta dela no disco, diz que não há referência."""
+    linhas = [linha for linha in _ler_registro() if linha["comando"] == COMANDO_FASE_2 + MARCA_ETAPA_A]
+    if not linhas:
+        return {"previsoes_comparadas_com": "nenhuma etapa A da Fase 2 registrada", "previsoes_iguais": ""}
+    somas = manifesto.RAIZ / linhas[-1]["saida"]
+    referencia = _relativo(somas.parent)
+    if not somas.is_file():
+        return {"previsoes_comparadas_com": f"{referencia} (ausente do disco)", "previsoes_iguais": ""}
+    pares = (linha.split("  ", 1) for linha in somas.read_text("utf-8").splitlines())
+    deles = {nome: soma for soma, nome in pares}
+    nossos = congelada.somas_da_execucao(pasta)
+    diferentes = [nome for nome in congelada.PREVISOES if deles.get(nome) != nossos[nome]]
+    iguais = "sim" if not diferentes else f"nao ({', '.join(diferentes)})"
+    return {"previsoes_comparadas_com": referencia, "previsoes_iguais": iguais}
+
+
+def congelar(pasta: Path, repetida: Path) -> None:
+    """`--congelar A B` (pacote 15): confere as duas execuções congeladas contra `execucoes.tsv`, compara e grava em
+    `congelada/` o conteúdo da *tag* e a mensagem dela; o *commit* e a *tag* ficam com o autor (instruções na saída).
+
+    Guardas (crítica do pacote 15, A2 e A3): pastas e linhas de etapa A diferentes; o *commit* das execuções ancestral
+    de HEAD, sem mudança no código entre eles (`codigo_da_execucao`); `execucoes.tsv` sem mudança fora de commit, com as
+    quatro linhas (ADR-0015: o registro entra antes da *tag*); *commit* completo na mensagem.
+    """
+    commit_limpo()  # a pasta da tag entra num commit só dela
+    pasta, repetida = Path(pasta).resolve(), Path(repetida).resolve()
+    if pasta == repetida:
+        raise RuntimeError(f"{pasta.name}: a repetição tem de ser outra execução, em outra pasta")
+    registro_no_commit()
+    linha_a, linha_b = conferir_execucao_congelada(pasta)
+    repetida_a, _ = conferir_execucao_congelada(repetida)
+    if linha_a["inicio"] == repetida_a["inicio"]:
+        raise RuntimeError("as duas pastas apontam para a mesma etapa A registrada; a repetição é outra execução")
+    commit = json.loads((pasta / congelada.ETAPA_A_JSON).read_text("utf-8"))["commit"]
+    completo = codigo_da_execucao(commit)
+    tabela = comparar_congeladas(pasta, repetida)
+    referencia = _previsoes_contra_a_ultima_fase_2(pasta)
+    campos = {
+        "commit": completo,
+        "tag_manifesto": TAG_MANIFESTO,
+        "execucao": _relativo(pasta),
+        "etapa_a_sha256sums": linha_a["saida_sha256"],
+        "etapa_b_sha256sums": linha_b["saida_sha256"],
+        **referencia,
+    }
+    arquivos_b = congelada.arquivos_da_etapa_b(manifesto.carregar()["intervalo"]["blocos_sensibilidade"])
+    congelada.conteudo_da_tag(pasta, repetida, PASTA_DA_TAG, tabela, arquivos_b, campos)
+    nome = congelada.TAG_CONGELADA
+    destino = _relativo(PASTA_DA_TAG)
+    print(f"previsões iguais às de {referencia['previsoes_comparadas_com']}: {referencia['previsoes_iguais'] or '--'}")
+    print(f"conteúdo da tag em {destino}; depois de conferir:")
+    print(f"  git add {destino} && git commit -m 'docs: previsoes e resultados da execucao congelada'")
+    print(f"  git tag -a {nome} -F {destino}/mensagem-tag.txt")
+    print(f"  git push origin HEAD && git push origin {nome}")
 
 
 def fase_2_medida(origem: Path) -> None:
@@ -749,7 +940,10 @@ def selecao_da_fase_2() -> None:
 def main(argumentos: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m avaliacao", description="Avaliação do TCC (comando único).")
     parser.add_argument(
-        "--fase", type=int, choices=[1, 2, 3], required=True, help="fase 3: só com --medida (pacotes 10 a 14)"
+        "--fase",
+        type=int,
+        choices=[1, 2, 3],
+        help="fase 3 sem --medida: a execução congelada, etapa A e etapa B (pacote 15)",
     )
     parser.add_argument("--ate-selecao", action="store_true", help="para depois da escolha, sem ler 2015+")
     parser.add_argument(
@@ -758,13 +952,32 @@ def main(argumentos: list[str] | None = None) -> None:
         metavar="PASTA",
         help="fases 2 e 3: só a etapa B, a partir da etapa A registrada da Fase 2 em PASTA",
     )
+    parser.add_argument(
+        "--comparar", nargs=2, type=Path, metavar="PASTA", help="compara duas execuções congeladas (pacote 15)"
+    )
+    parser.add_argument(
+        "--congelar",
+        nargs=2,
+        type=Path,
+        metavar="PASTA",
+        help="grava em congelada/ o conteúdo da tag da execução congelada e da repetição (pacote 15)",
+    )
     lidos = parser.parse_args(argumentos)
+    avulsos = [opcao for opcao in ("comparar", "congelar") if getattr(lidos, opcao) is not None]
+    if avulsos:
+        if len(avulsos) > 1 or lidos.fase is not None or lidos.medida is not None or lidos.ate_selecao:
+            parser.error("--comparar e --congelar vão sozinhos, sem --fase, --medida ou --ate-selecao")
+        if lidos.comparar is not None:
+            comparar_congeladas(*lidos.comparar)
+        else:
+            congelar(*lidos.congelar)
+        return
+    if lidos.fase is None:
+        parser.error("--fase é obrigatório (salvo com --comparar ou --congelar)")
     if lidos.medida is not None and (lidos.fase == 1 or lidos.ate_selecao):
         parser.error("--medida só vale com --fase 2 ou 3 e sem --ate-selecao")
-    if lidos.fase == 3 and lidos.medida is None:
-        parser.error(
-            "--fase 3 exige --medida PASTA (etapa A registrada da Fase 2); a execução congelada é do pacote 15"
-        )
+    if lidos.fase == 3 and lidos.ate_selecao:
+        parser.error("--ate-selecao só vale com --fase 1 ou 2")
     if lidos.fase == 1:
         fase_1(lidos.ate_selecao)
     elif lidos.fase == 2:

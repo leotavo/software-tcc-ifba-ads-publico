@@ -320,3 +320,55 @@ def test_a4_bova11_com_evento_ou_provento_para_a_execucao(tmp_path):
     com_provento = _arquivos_de_ajuste(tmp_path, linha_provento="BOVA11,UNT\n")
     with pytest.raises(RuntimeError, match="entra sem ajuste"):
         _serie_ajustada(bruto, "BOVA11", com_provento)
+
+
+def _repositorio(raiz):
+    _git(raiz, "init", "-q")
+    _git(raiz, "config", "user.email", "teste@exemplo")
+    _git(raiz, "config", "user.name", "teste")
+    (raiz / "src").mkdir()
+    (raiz / "src" / "a.py").write_text("x = 1\n")
+    (raiz / "README.md").write_text("leia\n")
+    _git(raiz, "add", ".")
+    _git(raiz, "commit", "-q", "-m", "execucao")
+    return subprocess.run(["git", "-C", str(raiz), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
+@pytest.mark.rf("RF29", "RNF1")
+def test_pacote_15_codigo_da_execucao_exige_ancestral_sem_mudanca_no_codigo(tmp_path):
+    """Crítica do pacote 15, A3: a tag fica num commit posterior ao da execução, com o mesmo código."""
+    from avaliacao.execucao import codigo_da_execucao
+
+    completo = _repositorio(tmp_path)
+    assert codigo_da_execucao(completo[:7], tmp_path) == completo
+    (tmp_path / "README.md").write_text("leia de novo\n")  # fora do código: passa
+    _git(tmp_path, "commit", "-q", "-am", "docs")
+    assert codigo_da_execucao(completo[:7], tmp_path) == completo
+    with pytest.raises(RuntimeError, match="não existe"):
+        codigo_da_execucao("0" * 7, tmp_path)
+    (tmp_path / "src" / "a.py").write_text("x = 2\n")
+    _git(tmp_path, "commit", "-q", "-am", "conserto")
+    with pytest.raises(RuntimeError, match="o código mudou"):
+        codigo_da_execucao(completo[:7], tmp_path)
+    _git(tmp_path, "checkout", "-q", "-b", "outra", completo)
+    (tmp_path / "b.txt").write_text("b\n")
+    _git(tmp_path, "add", "b.txt")
+    _git(tmp_path, "commit", "-q", "-m", "ramo")
+    lateral = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], capture_output=True, text=True)
+    _git(tmp_path, "checkout", "-q", "-")
+    with pytest.raises(RuntimeError, match="não é ancestral"):
+        codigo_da_execucao(lateral.stdout.strip()[:7], tmp_path)
+
+
+@pytest.mark.rf("RF29")
+def test_pacote_15_registro_no_commit_para_com_execucoes_tsv_alterado(tmp_path):
+    from avaliacao.execucao import registro_no_commit
+
+    _repositorio(tmp_path)
+    registro_no_commit(tmp_path)  # sem execucoes.tsv: nada a commitar
+    (tmp_path / "execucoes.tsv").write_text("linha\n")
+    with pytest.raises(RuntimeError, match="fora de commit"):
+        registro_no_commit(tmp_path)
+    _git(tmp_path, "add", "execucoes.tsv")
+    _git(tmp_path, "commit", "-q", "-m", "registro")
+    registro_no_commit(tmp_path)

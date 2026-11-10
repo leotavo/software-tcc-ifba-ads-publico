@@ -15,6 +15,10 @@ Terceira parte (resto do pacote 6): `conta_saltos.saida.txt` (saída da cópia f
 R-6), `saltos-marcados.csv` (alarme do produto, RF05, sobre as sete séries ajustadas) e `taxa-sobe-por-regime.csv`
 (R-5: a leitura de 28/09 sobre a série bruta, pela cópia fixada, e a recontagem do produto sobre a série ajustada).
 
+Os CSV gravados aqui são versionados e não levam preço nem valor de provento (RNF3; crítica do pacote 15, A1): saem
+sem `COLUNAS_FORA_DO_GIT` (`fechamento_com`, `salto`, `provento`, `residuo`); as tabelas devolvidas aos testes, com
+elas.
+
 Uso, na raiz do repositório: python tests/ouro/gerar_ouro.py
 """
 
@@ -76,6 +80,13 @@ def contar_fatcot_e_bdi(caminhos, ativos, mercado, codificacao):
 
 def _recorte(tabela: pd.DataFrame, inicio, fim) -> pd.DataFrame:
     return tabela[(tabela["data_com"] >= inicio) & (tabela["data_com"] < fim)]
+
+
+COLUNAS_FORA_DO_GIT = ["fechamento_com", "salto", "provento", "residuo"]  # preço e valores da B3 (RNF3)
+
+
+def _sem_preco(tabela: pd.DataFrame) -> pd.DataFrame:
+    return tabela.drop(columns=[c for c in COLUNAS_FORA_DO_GIT if c in tabela.columns])
 
 
 def gravar_conciliacao(valores: dict, pasta: Path) -> dict[str, pd.DataFrame]:
@@ -149,11 +160,11 @@ def gravar_conciliacao(valores: dict, pasta: Path) -> dict[str, pd.DataFrame]:
     descartes = todas[todas["situacao"] == "descarte"].assign(motivo=MOTIVO_DESCARTE)
     sem_salto = todas[todas["situacao"] == "sem_salto"]
     tabela_listados = pd.DataFrame(listados, columns=["ativo", "data_com"])
-    todas.to_csv(pasta / "mudancas.csv", index=False, lineterminator="\n")
-    descartes.to_csv(pasta / "descartes.csv", index=False, lineterminator="\n")
+    _sem_preco(todas).to_csv(pasta / "mudancas.csv", index=False, lineterminator="\n")
+    _sem_preco(descartes).to_csv(pasta / "descartes.csv", index=False, lineterminator="\n")
     with (pasta / "mudancas-sem-salto.csv").open("w", encoding="utf-8", newline="") as f:
         f.write(LIMITACAO_SEM_SALTO)
-        sem_salto.to_csv(f, index=False, lineterminator="\n")
+        _sem_preco(sem_salto).to_csv(f, index=False, lineterminator="\n")
     tabela_listados.to_csv(pasta / "listados.csv", index=False, lineterminator="\n")
     (pasta / "conciliacao-pendencias.txt").write_text("\n".join(pendencias) + "\n", encoding="utf-8", newline="\n")
     return {
@@ -245,7 +256,7 @@ def gravar_saltos_e_taxas(valores: dict, pasta: Path) -> dict[str, pd.DataFrame 
     (pasta / "conta_saltos.saida.txt").write_text(buffer.getvalue(), encoding="utf-8", newline="\n")
     ajustadas = series_ajustadas(valores, painel)
     saltos = saltos_dos_sete(valores, ajustadas)
-    saltos.to_csv(pasta / "saltos-marcados.csv", index=False, lineterminator="\n", date_format="%Y-%m-%d")
+    _sem_preco(saltos).to_csv(pasta / "saltos-marcados.csv", index=False, lineterminator="\n", date_format="%Y-%m-%d")
     taxas = taxas_por_regime(valores, painel, ajustadas, carregar_original("conta_regime_e_alvo"))
     taxas.to_csv(pasta / "taxa-sobe-por-regime.csv", index=False, lineterminator="\n", float_format="%.6f")
     return {"conta_saltos": buffer.getvalue(), "saltos": saltos, "taxas": taxas}

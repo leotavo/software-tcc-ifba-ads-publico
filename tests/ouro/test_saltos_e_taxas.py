@@ -96,7 +96,7 @@ def test_t11_alarme_vazio_nas_sete_series_ajustadas(valores, ajustadas):
     # Com os 20 eventos conferidos e os proventos, nenhum dia passa de 30%; o maior que sobra é o de -22% da PETR4.
     assert valores["eventos"]["limite_salto_alarme"] == 0.30
     assert saltos_dos_sete(valores, ajustadas).empty
-    assert (PASTA / "saltos-marcados.csv").read_text("utf-8").splitlines() == ["ativo,data,salto,motivo"]
+    assert (PASTA / "saltos-marcados.csv").read_text("utf-8").splitlines() == ["ativo,data,motivo"]  # RNF3
     saltos = pd.concat(
         serie.assign(salto=serie["abertura"] / serie["fechamento"].shift(1) - 1) for serie, _ in ajustadas.values()
     ).dropna(subset=["salto"])

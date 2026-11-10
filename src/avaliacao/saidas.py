@@ -1,9 +1,11 @@
-"""Saídas da execução (RF16, RF29, RF30): tabela da medida, relatórios e lista de SHA-256 dos arquivos gravados.
+"""Saídas da execução (RF16, RF17, RF29, RF30): tabela da medida, relatórios, lista de SHA-256 dos arquivos gravados e,
+na Fase 3, as duas tabelas do texto em LaTeX (pacote 15).
 
 Etapa B: recebe números já calculados; não treina e não importa `modelos`.
 """
 
 import hashlib
+from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 
 import pandas as pd
@@ -325,3 +327,173 @@ def _secao_sensibilidade(campos: dict) -> list[str]:
         campos["sensibilidade_episodios_md"],
         "",
     ]
+
+
+# Pacote 15: as duas tabelas do texto em LaTeX (RF16, RF17; `3-1-desenho.tex`: "A da medida tem uma linha por modelo
+# [...] Duas linhas a mais dão o número de ativo-dias de teste e a taxa-base de cada tipo de dia. A segunda tabela dá
+# d de cada modelo em cada ativo, com a acurácia balanceada de cada um"). Cada arquivo é só o `tabular` (com `booktabs`,
+# que o modelo do texto carrega): legenda, rótulo e ambiente flutuante ficam no texto (plano §8, P2). Números em pontos
+# percentuais com duas casas, vírgula decimal, sinal de menos e ponto de milhar, arredondados ao par a partir de
+# `repr` (a regra da tabela da medida); os intervalos são os da tabela, o mesmo `Decimal` que a regra de decisão
+# compara; os desfechos com os nomes do texto (crítica do pacote 15, A6). O rodapé, depois do `tabular`, cita o
+# *commit* e as *tags* da execução (`3-1-desenho.tex`: "As tabelas citam o *commit* [...] e a versão da execução").
+NOMES_MODELOS_TEX = {
+    "logistica": "Regressão logística",
+    "arvore": "Árvore de decisão",
+    "random_forest": r"\emph{Random Forest}",
+    "hist_gradient_boosting": r"\emph{Gradient boosting}",
+}
+# Os desfechos e as categorias do manifesto (sem acento) com os nomes do texto (`3-1-desenho.tex`, decisão).
+NOMES_DESFECHOS_TEX = {
+    "acerto acima do acaso nao demonstrado": "acerto acima do acaso não demonstrado",
+    "inconclusivo por instabilidade no tempo": "inconclusivo por instabilidade no tempo",
+    "equivalencia dentro da margem": "equivalência dentro da margem",
+    "inconclusivo frente a margem": "inconclusivo frente à margem",
+    "nao estimavel": "não estimável",
+}
+_ESCAPES_TEX = {
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+}
+
+
+def tex_escapado(texto) -> str:
+    """Texto de célula com os caracteres especiais do LaTeX escapados."""
+    return "".join(_ESCAPES_TEX.get(c, c) for c in str(texto))
+
+
+def _numero(texto: str) -> str:
+    """Um número decimal já em texto ("-1.99") em LaTeX: vírgula decimal e sinal de menos ("$-$1{,}99")."""
+    negativo = texto.startswith("-")
+    corpo = texto.lstrip("-").replace(".", "{,}")
+    return f"$-${corpo}" if negativo else corpo
+
+
+def tex_pontos(valor) -> str:
+    """Fração em pontos percentuais com duas casas, ao par, vírgula decimal e sinal de menos; vazio ou NaN sai "--"."""
+    if valor == "" or valor is None or pd.isna(valor):
+        return "--"
+    pontos = (Decimal(repr(float(valor))) * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+    return _numero(str(abs(pontos) if pontos == 0 else pontos))
+
+
+def tex_intervalo(texto: str) -> str:
+    """Intervalo da tabela da medida (`inferior;superior`, em pontos) como "[inf; sup]"; vazio sai "--"."""
+    if texto == "" or pd.isna(texto):
+        return "--"
+    inferior, superior = str(texto).split(";")
+    return f"[{_numero(inferior)}; {_numero(superior)}]"
+
+
+def tex_milhar(valor) -> str:
+    """Inteiro com ponto de milhar, como o texto escreve ("13.230")."""
+    return f"{int(valor):,}".replace(",", ".")
+
+
+def tex_desfecho(texto: str) -> str:
+    """A célula do desfecho com os nomes do texto (também dentro das marcas) e os caracteres especiais escapados."""
+    for nome, do_texto in sorted(NOMES_DESFECHOS_TEX.items(), key=lambda par: -len(par[0])):
+        texto = str(texto).replace(nome, do_texto)
+    return tex_escapado(texto)
+
+
+def _rodape(fonte: str, *notas: str) -> str:
+    """O rodapé depois do `tabular`, como parágrafo que quebra linha (não alarga a tabela; crítica do pacote 15, A6)."""
+    texto = " ".join([f"Execução: {tex_escapado(fonte)}.", *notas])
+    return rf"\par\smallskip{{\footnotesize {texto}}}"
+
+
+NOTA_D = r"\emph{d} calculado antes do arredondamento: pode diferir em 0{,}01 da diferença das AB impressas."
+
+
+def _nome_tex(modelo: str) -> str:
+    return NOMES_MODELOS_TEX.get(modelo, tex_escapado(modelo))
+
+
+def _por_modelo(tabela: pd.DataFrame, coluna: str, formato) -> str:
+    """Um valor comum aos modelos (os ativo-dias e a taxa-base vêm das mesmas datas de teste) ou um por modelo."""
+    valores = [formato(v) for v in tabela[coluna]]
+    if len(set(valores)) == 1:
+        return valores[0]
+    return "; ".join(f"{_nome_tex(m)} {v}" for m, v in zip(tabela["modelo"], valores, strict=True))
+
+
+def tex_tabela_medida(tabela: pd.DataFrame, fonte: str) -> str:
+    """A tabela da medida (RF16) em LaTeX: uma linha por modelo e duas a mais (ativo-dias e taxa-base)."""
+    cabecalho = [
+        "Modelo",
+        "AB alta",
+        "AB baixa",
+        "Dist. 50 alta",
+        "Dist. 50 baixa",
+        r"\emph{d}",
+        r"Ampl. \emph{d}",
+        r"DP \emph{d}",
+        "Int. AB alta",
+        "Int. AB baixa",
+        r"Int. \emph{d}",
+        "Descarte",
+        "Desfecho",
+    ]
+    n = len(cabecalho)
+    linhas = [
+        f"% Tabela da medida (RF16), gerada pelo software de avaliação; {tex_escapado(fonte)}.",
+        r"\begin{tabular}{l" + "r" * (n - 2) + "l}",
+        r"\toprule",
+        " & ".join(cabecalho) + r" \\",
+        r"\midrule",
+    ]
+    for linha in tabela.to_dict("records"):
+        celulas = [
+            _nome_tex(linha["modelo"]),
+            *(tex_pontos(linha[c]) for c in ("ab_alta", "ab_baixa", "distancia_50_alta", "distancia_50_baixa", "d")),
+            *(tex_pontos(linha[c]) for c in ("d_amplitude_sementes", "d_dp_sementes")),
+            *(tex_intervalo(linha[c]) for c in ("intervalo_ab_alta", "intervalo_ab_baixa", "intervalo_d")),
+            tex_pontos(linha["descarte"]),
+            tex_desfecho(linha["desfecho"]),
+        ]
+        linhas.append(" & ".join(celulas) + r" \\")
+    dias = {t: _por_modelo(tabela, f"ativo_dias_{t}", tex_milhar) for t in ("alta", "baixa")}
+    taxa = {t: _por_modelo(tabela, f"taxa_base_{t}", tex_pontos) for t in ("alta", "baixa")}
+    linhas += [
+        r"\midrule",
+        rf"\multicolumn{{{n}}}{{l}}{{Ativo-dias de teste: alta {dias['alta']}; baixa {dias['baixa']}.}} \\",
+        rf"\multicolumn{{{n}}}{{l}}{{Taxa-base de ``sobe'' (\%): alta {taxa['alta']}; baixa {taxa['baixa']}.}} \\",
+        r"\bottomrule",
+        r"\end{tabular}",
+        _rodape(fonte, NOTA_D),
+        "",
+    ]
+    return "\n".join(linhas)
+
+
+def tex_tabela_por_ativo(por_ativo: pd.DataFrame, fonte: str) -> str:
+    """A tabela por ativo (RF17) em LaTeX: d e as duas AB de cada modelo em cada ativo, um bloco por modelo."""
+    linhas = [
+        f"% Tabela por ativo (RF17), gerada pelo software de avaliação; {tex_escapado(fonte)}.",
+        r"\begin{tabular}{llrrr}",
+        r"\toprule",
+        r"Modelo & Ativo & AB alta & AB baixa & \emph{d} \\",
+    ]
+    for modelo, parte in por_ativo.groupby("modelo", sort=False):
+        linhas.append(r"\midrule")
+        for i, linha in enumerate(parte.to_dict("records")):
+            nome = _nome_tex(modelo) if i == 0 else ""
+            numeros = [tex_pontos(linha[c]) for c in ("ab_alta", "ab_baixa", "d")]
+            celulas = [nome, tex_escapado(linha["ativo"]), *numeros]
+            linhas.append(" & ".join(celulas) + r" \\")
+    linhas += [
+        r"\bottomrule",
+        r"\end{tabular}",
+        _rodape(fonte, "``--'': sem as duas classes.", NOTA_D),
+        "",
+    ]
+    return "\n".join(linhas)
