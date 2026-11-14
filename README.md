@@ -35,6 +35,62 @@ para se algum faltar ou diferir.
   de `[eventos] emissoras_portal`. A ABEV3 foi consultada (HTTP 200) e não tem nenhum evento em ações no portal; o
   BOVA11 não é ação de emissora e não passa por ele.
 
+**De onde vêm.** Os ZIPs anuais do COTAHIST estão na página de séries históricas da B3
+(<https://www.b3.com.br/pt_br/market-data-e-indices/servicos-de-dados/market-data/historico/mercado-a-vista/series-historicas/>;
+cada ano em `https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_A<ano>.ZIP`). Os dois arquivos do portal saem dos
+*scripts* de `coleta/` (seção seguinte). Em qualquer caso vale o SHA-256 do manifesto: a execução para se um arquivo diferir.
+
+### Refazer a coleta do portal (`coleta/`)
+
+`coleta/` fica fora de `src/` e não faz parte do produto: são os coletores das duas coletas (os mesmos de 10/10 e de
+07/11/2026, com as mesmas chamadas ao portal), a biblioteca que eles usam, as listas `linhas-proventos.sha256` e
+`linhas-eventos.sha256` e o reconstrutor. Receita, na raiz do repositório, com a mesma pasta nos quatro comandos:
+
+```bash
+python coleta/coleta_proventos_b3.py --saida dados/recoleta-AAAA-MM-DD
+python coleta/coleta_p6.py --saida dados/recoleta-AAAA-MM-DD
+python coleta/achata_p6.py --saida dados/recoleta-AAAA-MM-DD
+python coleta/reconstroi.py --recoleta dados/recoleta-AAAA-MM-DD
+python -m avaliacao --fase 3
+```
+
+- **Coletar.** Os três primeiros comandos leem o portal de empresas listadas da B3 (só leitura, sem login; cerca de 30
+  chamadas) e gravam as respostas, os dois CSV e o registro das chamadas na pasta de `--saida`. Ela tem de ser ignorada
+  pelo git (padrão: `dados/recoleta-<data de hoje>/`); os *scripts* recusam outra pasta do repositório, para nenhum dado
+  do portal entrar no git e a árvore continuar limpa (a execução para se houver arquivo fora de *commit*).
+- **Reconstruir.** O portal pode devolver linhas empatadas em outra ordem e acrescenta linhas com o tempo. Cada lista
+  guarda o SHA-256 de cada linha do arquivo registrado, na ordem dele: uma entrada por linha física, com o cabeçalho na
+  primeira e com a quebra de linha na conta, sem entrada vazia (1.216 entradas em `linhas-proventos.sha256`, das quais 18
+  repetem outra; 23 em `linhas-eventos.sha256`). Nenhum dado fica no repositório. O reconstrutor põe a recoleta na ordem
+  registrada, consumindo uma ocorrência por entrada. Linha que sobra é listada e aceita; se faltar linha, ele para e não
+  grava nada. Sobras e faltas saem com a chave (ativo ou emissora, último dia "com" e tipo) e o SHA-256 da linha, sem
+  valor; de uma linha que falta só se conhecem a posição na lista e o SHA-256. Os dois arquivos só vão para `dados/` se o
+  SHA-256 final de cada um for o de `[dados.sha256]`, lido de `manifesto.toml`; um arquivo de `dados/` com outros bytes
+  só é trocado com `--sobrescrever`. O registro (contagens, sobras, faltas e os SHA-256; sem dado) fica em
+  `reconstrucao.saida.txt` na pasta da recoleta, ou no caminho de `--registro`.
+- **Rodar.** A execução confere a *tag* do manifesto no servidor (RNF7): pede um clone do repositório com acesso ao
+  servidor, e não roda numa árvore exportada sem git.
+- **Se faltar linha** (o portal revisou ou retirou uma linha antiga), os bytes registrados seguem como a execução
+  oficial, e a coleta refeita é o mesmo procedimento, não os mesmos bytes (ADR-0013, §6e, 11/11/2026).
+- `python coleta/coleta_proventos_b3.py --saida PASTA --achatar` refaz o CSV de proventos dos JSON já gravados em `PASTA`,
+  sem rede; `achata_p6.py` nunca usa a rede. As listas saem de `python coleta/reconstroi.py --gerar-lista ARQUIVO`.
+
+Testes: `tests/test_reconstrutor.py` (CSV sintético: ordem trocada, linha a mais, linha alterada, linha repetida, fim de
+arquivo, lista malformada, o comando com manifesto sintético e a recusa de pasta não ignorada).
+
+### Verificações fora do estudo (`verificacoes/`)
+
+Três *scripts* de conferência, fora de `src/` e fora da *tag* da execução; nenhum muda número do estudo. Leem `src/`,
+`dados/` e a pasta da execução congelada em `saidas/` (ou a pasta passada como argumento) e gravam em
+`saidas/verificacoes/`, ignorada pelo git:
+
+- `sementes_0a9.py`: árvore e RF retreinadas com as sementes 0 a 9 em toda janela, sem somar o índice da janela, e a
+  medida, os intervalos e os desfechos refeitos (cerca de 40 minutos).
+- `gb_perturbacao.py`: GB e logística com cinco perturbações relativas de 1e-14 nos atributos; quantas previsões mudam e
+  quanto *d* varia.
+- `jcp_liquido.py`: rótulos com o JCP multiplicado por 0,85 e previsões fixas, sem refazer o treino; quantos rótulos
+  mudam e quanto *d* muda.
+
 `eventos.csv`, na raiz e no git, lista os desdobramentos, grupamentos e bonificações, com fonte e documento. O arquivo
 guarda a razão de ações do documento (`acoes_antes`, `acoes_depois`), e não o fator já calculado: a unidade fica explícita
 e o fator sai de uma conta só (antes / depois; 1 para 5 dá 0,2). **Unidade:** razão de ações antes:depois; fator de
