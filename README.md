@@ -22,82 +22,147 @@ ruff check .
 `python -m pytest -m "not ouro"` pula a regressão sobre os arquivos reais (cerca de 25 s a mais). Todo teste declara os
 requisitos que cobre com `@pytest.mark.rf(...)`; a coleta para se algum não declarar.
 
-O estudo inteiro roda com `python -m avaliacao --fase 3` (a execução congelada; seção do pacote 15).
+O estudo inteiro roda com `python -m avaliacao --fase 3` (a execução congelada; seção do pacote 15). Um terceiro com
+um clone do repositório refaz tudo pela receita da seção seguinte.
+
+## Reprodução por terceiro (pacote 18)
+
+Decisão do autor de 13/11/2026 (G4, alternativa C, e V3; ADR-0013, §6e, no repositório do texto). Na raiz de um clone com
+acesso ao servidor (a execução confere a *tag* do manifesto nele, RNF7), depois da instalação de "Como rodar". O
+primeiro passo é o *checkout* da *tag* da execução: a história 6 exige que o código de HEAD seja o da execução
+(`codigo_da_execucao`), e o README que vale é o da árvore da *tag* (crítica do pacote 18, A5):
+
+```bash
+git checkout execucao-congelada-v2
+python -m avaliacao --baixar
+python -m avaliacao --coletar
+python -m avaliacao --fatores
+python -m avaliacao --historia-6
+python -m avaliacao --fase 3
+```
+
+- **`--baixar`** traz para `dados/` os 16 ZIPs anuais do COTAHIST do endereço de `[dados] cotahist_endereco` (página de
+  séries históricas da B3:
+  <https://www.b3.com.br/pt_br/market-data-e-indices/servicos-de-dados/market-data/historico/mercado-a-vista/series-historicas/>).
+  Cada arquivo baixa como `<nome>.baixando` e só ganha o nome final se o SHA-256 for o de `[dados.sha256]`; o que já está
+  em `dados/` com o SHA-256 certo não baixa de novo, e um arquivo com outros bytes não é trocado. Os ZIPs só passam pelo
+  SHA-256: se a B3 republicar um ano com outros bytes, o comando para.
+- **`--coletar [PASTA]`** roda, dentro do software, os coletores de `coleta/` (os mesmos das coletas de 10/10 e 07/11/2026,
+  com as mesmas chamadas ao portal de empresas listadas da B3; só leitura, sem login, cerca de 30 chamadas) numa pasta
+  ignorada pelo git (padrão: `dados/recoleta-<data de hoje>/`), cada coletor com o seu registro de chamadas, e depois o
+  reconstrutor, que grava em `dados/` os dois arquivos com os nomes e os bytes do manifesto. Se faltar linha (o portal
+  revisou ou retirou uma linha), a coleta como veio vai para `dados/` só se der a tabela de fatores versionada (abaixo);
+  senão nada é gravado. `--coletar PASTA --sem-rede` refaz o CSV dos eventos e a reconstrução a partir do que já está em
+  `PASTA`, sem consultar o portal.
+- **`--fatores`** confere a coleta em `dados/` pela tabela de fatores versionada e não grava nada.
+- **`--historia-6`** reconfere a *tag* da execução congelada com os dados da B3, sem treinar (seção do pacote 15). A
+  pasta sem sufixo quer dizer história 6 terminada, aceita ou não: o aceite está em `comparacao-com-a-tag.csv` e no
+  código de saída do comando (A5).
+- **`--fase 3`** roda o estudo. Pede *commit* limpo (as pastas de `dados/` e `saidas/` são ignoradas pelo git) e os
+  bytes do manifesto em todos os arquivos de `dados/` (RF28): com uma coleta que só passou pela tabela de fatores,
+  ela para, e a reconferência é a da história 6 (decisão do autor de 16/11/2026, crítica do pacote 18, A2-A). Só com
+  os bytes do manifesto as previsões refeitas têm o SHA-256 das da *tag* (elas gravam o SHA-256 do arquivo lido).
+
+**Tabela de fatores (V3).** `fatores.csv`, na raiz e no git: um fator por provento (somado por data "com" e classe, como no
+ajuste) e por evento de capital, nos seis ativos ajustados, na série inteira de cada um (2010–2025; a ABEV3 desde
+11/11/2013), com ativo, data "com", tipo (`provento` ou o tipo de `eventos.csv`) e o fator arredondado a
+`[dados] fatores_algarismos_significativos` (12) algarismos significativos pela regra dos atributos (V2). São 358 fatores
+(coleta de 14/11/2026). O arquivo está preso pelo SHA-256 de `[dados] fatores_sha256` (a tabela só é lida com esses
+bytes) e leva `-text` no `.gitattributes`, para um clone do Windows não o trocar para CRLF (crítica do pacote 18,
+A4-B). O fator é série derivada de preço e provento (`1 - valor / fechamento com`): a tabela não tem coluna de preço
+nem de valor de provento, mas, com o valor do provento, que o portal publica, devolve o fechamento de cada data "com"
+ao centavo (`fechamento = valor / (1 - fator)`, nas 338 linhas de provento). A V3 decidiu versioná-la assim, declarada
+no ADR frente ao RNF3 e aos termos da B3 (crítica do pacote 18, A7).
+
+- **Quando confere.** Se um arquivo do portal em `dados/` tiver SHA-256 diferente do manifesto, `--coletar`,
+  `--fatores` e `--historia-6` (`montar_painel` com `aceitar_coleta`) recalculam a tabela da coleta na série inteira,
+  antes de qualquer corte, e param com fator a mais, a menos ou diferente. Com os bytes do manifesto, a
+  tabela sai igual por construção e não é recalculada. As execuções registradas (Fase 1, 2, 3 e congelada) não passam
+  por ela: exigem os bytes do manifesto (RF28; A2-A). Os ZIPs nunca passam por ela.
+- **O que ela não confere** (crítica do pacote 18, A1). O arquivo de eventos em ações do portal não entra no fator (os
+  eventos de capital vêm de `eventos.csv`, e nada em `src/` lê esse arquivo; o alarme de saltos também lê
+  `eventos.csv`): com outros bytes, ele não é conferido por nada no caminho da tabela, só pela conciliação dos testes
+  ouro. E a tabela confere os fatores a 12 algarismos, não o binário do painel: uma coleta com as mesmas linhas noutra
+  ordem pode mudar o último bit da soma por data e, com ele, células de atributo e o valor dos proventos listados.
+  Quando uma coleta passa pela tabela, `--coletar`, `--fatores` e a história 6 imprimem uma linha que diz isso.
+- **Como se refaz** (só por decisão do autor): `fatores.texto(fatores.tabela(bruto, fatores.ativos_ajustados(valores),
+  valores))` sobre o COTAHIST lido e conferido. `tests/ouro/test_fatores_e_historia_6_real.py` confere que a coleta real
+  dá a versionada, byte a byte.
 
 ## Dados
 
 Ficam em `dados/`, fora do git (direitos e tamanho). O manifesto guarda o nome e o SHA-256 de cada arquivo, e a execução
-para se algum faltar ou diferir.
+para se algum faltar ou diferir (RF28). Desde o pacote 18, um arquivo do portal com outros bytes passa pela tabela de
+fatores só em `--coletar`, `--fatores` e `--historia-6` (A2-A).
 
-- `COTAHIST_A2010.ZIP` a `COTAHIST_A2025.ZIP`: séries históricas anuais da B3.
+- `COTAHIST_A2010.ZIP` a `COTAHIST_A2025.ZIP`: séries históricas anuais da B3 (`--baixar`).
 - `proventos_b3-2026-11-14.csv`: proventos coletados no portal de empresas listadas da B3 em 14/11/2026 (V4, pacote
-  16), como vieram: as mesmas 1.215 linhas da coleta de 10/10/2026, com as linhas empatadas em outra ordem.
+  16), reconstruídos na ordem das listas de `coleta/` (crítica do pacote 16, A2, alternativa C): as mesmas 1.215 linhas da
+  coleta de 10/10/2026, com os bytes dela (`5f0c…`). Como veio, com as linhas empatadas em outra ordem (`08b0…`), fica só
+  na pasta da recoleta.
 - `eventos_portal_b3-2026-11-14.csv`: eventos em ações (`stockDividends`) do mesmo portal, coletados em 14/11/2026 nas
   seis emissoras de `[eventos] emissoras_portal`, com os mesmos bytes da coleta de 07/11/2026. A ABEV3 foi consultada
   (HTTP 200) e não tem nenhum evento em ações no portal; o BOVA11 não é ação de emissora e não passa por ele.
 - `proventos_b3.csv` (10/10) e `eventos_portal_b3.csv` (07/11): os arquivos da `execucao-congelada-v1`, com os bytes de
   antes; os SHA-256 deles estão no manifesto da *tag* `manifesto-v3`.
 
-**De onde vêm.** Os ZIPs anuais do COTAHIST estão na página de séries históricas da B3
-(<https://www.b3.com.br/pt_br/market-data-e-indices/servicos-de-dados/market-data/historico/mercado-a-vista/series-historicas/>;
-cada ano em `https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_A<ano>.ZIP`). Os dois arquivos do portal saem dos
-*scripts* de `coleta/` (seção seguinte). Em qualquer caso vale o SHA-256 do manifesto: a execução para se um arquivo diferir.
+### A coleta do portal (`coleta/`)
 
-### Refazer a coleta do portal (`coleta/`)
-
-`coleta/` fica fora de `src/` e não faz parte do produto: são os coletores das duas coletas (os mesmos de 10/10 e de
-07/11/2026, com as mesmas chamadas ao portal), a biblioteca que eles usam, as listas `linhas-proventos.sha256` e
-`linhas-eventos.sha256` e o reconstrutor. Receita, na raiz do repositório, com a mesma pasta nos quatro comandos:
+`coleta/` fica fora de `src/`, como registro das coletas: os três coletores (os mesmos de 10/10 e de 07/11/2026), a
+biblioteca que eles usam, as listas `linhas-proventos.sha256` e `linhas-eventos.sha256` e o reconstrutor. `--coletar`
+os carrega pelo caminho; cada um também roda sozinho, na raiz do repositório, com a mesma pasta nos quatro comandos:
 
 ```bash
 python coleta/coleta_proventos_b3.py --saida dados/recoleta-AAAA-MM-DD
 python coleta/coleta_p6.py --saida dados/recoleta-AAAA-MM-DD
 python coleta/achata_p6.py --saida dados/recoleta-AAAA-MM-DD
 python coleta/reconstroi.py --recoleta dados/recoleta-AAAA-MM-DD
-python -m avaliacao --fase 3
 ```
 
-- **Coletar.** Os três primeiros comandos leem o portal de empresas listadas da B3 (só leitura, sem login; cerca de 30
-  chamadas) e gravam as respostas, os dois CSV e o registro das chamadas na pasta de `--saida`. Ela tem de ser ignorada
-  pelo git (padrão: `dados/recoleta-<data de hoje>/`); os *scripts* recusam outra pasta do repositório, para nenhum dado
-  do portal entrar no git e a árvore continuar limpa (a execução para se houver arquivo fora de *commit*).
-- **Reconstruir.** O portal pode devolver linhas empatadas em outra ordem e acrescenta linhas com o tempo. Cada lista
+- **Coletar.** Os três primeiros leem o portal e gravam as respostas, os dois CSV e o registro das chamadas na pasta de
+  `--saida`. Ela tem de ser ignorada pelo git; os *scripts* recusam outra pasta do repositório, para nenhum dado do portal
+  entrar no git e a árvore continuar limpa (a execução para se houver arquivo fora de *commit*).
+- **Reconstruir.** O portal pode devolver linhas empatadas em outra ordem e acrescentar linhas com o tempo. Cada lista
   guarda o SHA-256 de cada linha do arquivo registrado, na ordem dele: uma entrada por linha física, com o cabeçalho na
   primeira e com a quebra de linha na conta, sem entrada vazia (1.216 entradas em `linhas-proventos.sha256`, das quais 18
   repetem outra; 23 em `linhas-eventos.sha256`). Nenhum dado fica no repositório. O reconstrutor põe a recoleta na ordem
-  registrada, consumindo uma ocorrência por entrada. Linha que sobra é listada e aceita; se faltar linha, ele para e não
+  registrada, consumindo uma ocorrência por entrada. Linha que sobra (o portal acrescentou) é listada no registro e fica
+fora dos bytes gravados: a reprodução usa os bytes do estudo (decisão do autor de 16/11/2026, ADR-0013, §6e, sob o item
+(c); crítica do pacote 18, A3). Se faltar linha, ele para e não
   grava nada. Sobras e faltas saem com a chave (ativo ou emissora, último dia "com" e tipo) e o SHA-256 da linha, sem
-  valor; de uma linha que falta só se conhecem a posição na lista e o SHA-256. Os dois arquivos só vão para `dados/` se o
-  SHA-256 final de cada um for o de `[dados.sha256]`, lido de `manifesto.toml`; um arquivo de `dados/` com outros bytes
-  só é trocado com `--sobrescrever`. O registro (contagens, sobras, faltas e os SHA-256; sem dado) fica em
-  `reconstrucao.saida.txt` na pasta da recoleta, ou no caminho de `--registro`.
-- **Rodar.** A execução confere a *tag* do manifesto no servidor (RNF7): pede um clone do repositório com acesso ao
-  servidor, e não roda numa árvore exportada sem git.
-- **Se faltar linha** (o portal revisou ou retirou uma linha antiga), os bytes registrados seguem como a execução
-  oficial, e a coleta refeita é o mesmo procedimento, não os mesmos bytes (ADR-0013, §6e, 11/11/2026).
+  valor. Os dois arquivos só vão para `dados/`, com os nomes de `[dados] proventos` e `portal_eventos`, se o SHA-256 final
+  de cada um for o de `[dados.sha256]` do manifesto atual (as listas descrevem os bytes de 10/10 e de 07/11, que são os
+  da `-v2`); um arquivo de `dados/` com outros bytes só é trocado com `--sobrescrever`. O registro (contagens, sobras,
+  faltas e os SHA-256; sem dado) fica em `reconstrucao.saida.txt` na pasta da recoleta, ou no caminho de `--registro`.
+- **Dois sentidos de "sobra".** No registro do reconstrutor, sobra é linha do portal que o estudo não tem (descartada);
+  na conferência pela tabela (`fatores.diferencas`), sobra é fator a mais, e a tabela para.
+- **Um arquivo reconstrói e o outro não.** Com falta num dos dois, os dois vão como vieram pelo caminho da tabela: a
+  tabela lê só o de proventos, e o de eventos entra sem conferência, como diz a linha que `--coletar` imprime (A1).
+- **Se faltar linha** (o portal revisou ou retirou uma linha antiga), vale a tabela de fatores (`--coletar` faz isso
+  sozinho; G4, C, supersede a regra de 11/11 de "mesmo procedimento, não os mesmos bytes").
 - **Coleta de 14/11/2026 (V4, pacote 16).** Os três coletores com `--saida dados/recoleta-2026-11-14`: 26 chamadas de
   proventos e 6 de eventos. O reconstrutor não achou sobra nem falta nos dois arquivos (1.216 e 23 entradas) e refez os
-  bytes de 10/10 e de 07/11. A `-v2` usa os arquivos como vieram, com nome novo (seção "Dados"). As listas descrevem os
-  bytes da `-v1`: desde o pacote 16, o reconstrutor pede `--manifesto` com o manifesto da *tag* `manifesto-v3`
-  (`git show manifesto-v3:manifesto.toml`).
+  bytes de 10/10 e de 07/11, que o manifesto nomeia com a data da coleta (seção "Dados").
 - `python coleta/coleta_proventos_b3.py --saida PASTA --achatar` refaz o CSV de proventos dos JSON já gravados em `PASTA`,
   sem rede; `achata_p6.py` nunca usa a rede. As listas saem de `python coleta/reconstroi.py --gerar-lista ARQUIVO`.
 
 Testes: `tests/test_reconstrutor.py` (CSV sintético: ordem trocada, linha a mais, linha alterada, linha repetida, fim de
-arquivo, lista malformada, o comando com manifesto sintético e a recusa de pasta não ignorada).
+arquivo, lista malformada, o comando com manifesto sintético e a recusa de pasta não ignorada), `tests/test_reproducao.py`
+(tabela de fatores, `conferir_dados` com os arquivos aceitos, o painel que confere pela tabela só com outros bytes, o
+download com servidor trocado, a coleta com os *scripts* trocados, as peças da história 6 e as opções do comando) e
+`tests/ouro/test_fatores_e_historia_6_real.py` (a tabela real e o rótulo recolocado nas previsões reais da *tag* `-v1`).
 
 ### Verificações fora do estudo (`verificacoes/`)
 
-Três *scripts* de conferência, fora de `src/` e fora da *tag* da execução; nenhum muda número do estudo. Leem `src/`,
-`dados/` e a pasta da execução congelada em `saidas/` (ou a pasta passada como argumento) e gravam em
-`saidas/verificacoes/`, ignorada pelo git:
+Um *script* de conferência, fora de `src/`; não muda número do estudo. Lê `src/`, `dados/` e a pasta da execução
+congelada em `saidas/` (ou a pasta passada como argumento) e grava em `saidas/verificacoes/`, ignorada pelo git:
 
-- `sementes_0a9.py`: árvore e RF retreinadas com as sementes 0 a 9 em toda janela, sem somar o índice da janela, e a
-  medida, os intervalos e os desfechos refeitos (cerca de 40 minutos).
 - `gb_perturbacao.py`: GB e logística com cinco perturbações relativas de 1e-14 nos atributos; quantas previsões mudam e
   quanto *d* varia.
-- `jcp_liquido.py`: rótulos com o JCP multiplicado por 0,85 e previsões fixas, sem refazer o treino; quantos rótulos
-  mudam e quanto *d* muda.
+
+`sementes_0a9.py` e `jcp_liquido.py` (medidas sobre a `-v1`, 11/11/2026) saíram no pacote 18: a `-v2` faz as duas
+mudanças, e eles perderam o objeto (V8; plano §13.6; crítica do pacote 18, A6). Ficam no histórico, no *commit*
+`c292301`.
 
 `eventos.csv`, na raiz e no git, lista os desdobramentos, grupamentos e bonificações, com fonte e documento. O arquivo
 guarda a razão de ações do documento (`acoes_antes`, `acoes_depois`), e não o fator já calculado: a unidade fica explícita
@@ -579,7 +644,10 @@ grava (as tabelas, as `.tex`, os intervalos, as retiradas, o T9, os desfechos, a
 fora da lista para; A7); os `SHA256SUMS` registrados das duas etapas (`SHA256SUMS-etapa-a`,
 `medida/SHA256SUMS-etapa-b`); `mensagem-tag.txt` e o `SHA256SUMS` da pasta. **Ficam de fora** `saltos-marcados.csv`
 (saltos de preço) e `proventos-listados.csv` (valores de provento): os termos da B3 não autorizam publicar dados nem
-séries derivadas (`docs/pesquisa/conferencias-pacote-2-2026-11-03.md`, §2, no repositório do texto). O relatório vai:
+séries derivadas (`docs/pesquisa/conferencias-pacote-2-2026-11-03.md`, §2, no repositório do texto). A tabela de
+fatores, que também é série derivada e devolve o fechamento da data "com" com o valor do provento, fica no git por
+decisão do autor (V3, 13/11/2026), declarada no ADR frente a esses termos (seção "Reprodução por terceiro"; crítica
+do pacote 18, A7); as outras duas seguem fora. O relatório vai:
 desde o pacote 15, a seção dos proventos listados dá ativo, data "com" e tipos, sem o valor (A4). Só passam as colunas
 da lista fechada `congelada.COLUNAS_DA_TAG`; coluna nova para a exportação (RNF3). `estado_100`, `estado_250` e o escore
 da linha de base (a taxa de "sobe" do treino por ativo e janela) vão, para reconferir o RF25 e o RF39 (decisão do autor
@@ -590,8 +658,30 @@ previsões, o SHA-256 do original (com rótulo, o registrado) e o do sem rótulo
 depois da *tag* roda outra congelada, refaz `congelada/` e cria a `-v2` (ADR-0013, §6e).
 
 Quem tem os dados da B3 confere a *tag* rodando a congelada: as previsões refeitas têm de ter o SHA-256 do original
-registrado na mensagem. Recolocar o rótulo nas previsões da *tag* para refazer só a etapa B, sem treinar (história 6),
-não tem comando neste pacote.
+registrado na mensagem. Sem treinar, confere com a história 6 (pacote 18):
+
+```bash
+python -m avaliacao --historia-6 [PASTA]
+```
+
+Parte da pasta da *tag* (padrão: `congelada/`). Guardas, antes de qualquer cálculo: *commit* limpo, *tag* do manifesto,
+as da Fase 3, a pasta conferida pelo `SHA256SUMS` dela e o código de HEAD igual ao do *commit* da execução
+(`codigo_da_execucao`, como no `--congelar`), que tem de ser o da mensagem. Depois: monta o painel dos sete ativos (dados
+conferidos pelo manifesto ou pela tabela de fatores); recoloca o rótulo nas previsões de teste e da linha de base, logo
+depois de `semente_manifesto` (`congelada.com_rotulo`); refaz o alarme de saltos e os proventos listados; e só segue se
+os arquivos que a etapa B lê baterem com a *tag*: cinco pelo SHA-256 do `SHA256SUMS-etapa-a` registrado (as previsões
+com rótulo têm de voltar ao original da mensagem) e `proventos-listados.csv` pela forma arredondada (ativo, data "com",
+tipos e o valor a `[dados] fatores_algarismos_significativos` algarismos), contra o campo
+`proventos-listados.csv.arredondado_sha256` que o `--congelar` grava na mensagem da *tag* desde o pacote 18. A *tag* não
+leva os valores, e a soma por data depende da ordem das linhas da coleta; numa *tag* sem o campo (a `-v1`), os seis vão
+pelos bytes (crítica do pacote 18, A1, X de J2). O rastro da coleta lida (o SHA-256 de cada arquivo do portal, se entrou
+pelos bytes do manifesto ou pela tabela, e como os listados foram conferidos) fica em `coleta-lida.txt`, na raiz da
+pasta, fora de `medida/`. Então roda a etapa B da Fase 3, **sem linha em `execucoes.tsv`**, e compara cada arquivo
+com o `SHA256SUMS-etapa-b` da *tag*: só o relatório pode diferir, nos horários, na máquina, no *commit* com a pasta da
+etapa A e no comando. As tabelas citam o *commit* da execução, porque o código é o mesmo. Grava em
+`saidas/historia6-<início>-<commit>/` (`etapa-a/`, `medida/`, `coleta-lida.txt` e `comparacao-com-a-tag.csv`) e para se
+algum passo não conferir. Leva o tempo da etapa B da *tag* (~15 min com B = 100.000). A `-v1` não tem o comando: a reconferência inteira
+vale da `-v2` em diante; sobre a `-v1`, o teste ouro confere a etapa A da história 6 (com o JCP bruto da `-v1`).
 
 **Arquivos versionados sem preço (RNF3; crítica do pacote 15, A1).** A *tag* aponta para um *commit*, e a árvore dele
 leva tudo o que `git ls-files` lista. Desde o pacote 15, `tests/ouro/gerar_ouro.py` grava `mudancas.csv`,
@@ -614,6 +704,8 @@ fora do `tabular`, ordem dos modelos), `tests/test_rnf3.py`, as guardas de git e
 congelada; a *tag* da execução só nas `.tex` da congelada; duas congeladas comparadas, adulteradas e fora da lista;
 `--congelar` com registro, guardas de procedência e relatório sem valor de provento) e
 `tests/ouro/test_congelada_real.py` (as três previsões reais sem rótulo voltam ao original com a coluna recolocada).
+História 6: `test_pacote_18_historia_6_*` em `tests/test_main.py` (congelada sintética e `--congelar` de verdade; a etapa B
+refeita bate com a *tag* e não registra; para com rótulo trocado, *tag* adulterada ou outro código).
 
 ## Estado
 
@@ -622,7 +714,7 @@ congelada; a *tag* da execução só nas `.tex` da congelada; duas congeladas co
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
 | R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014; medida, escolha de C, tabela de uma linha, relatório e comando único (falta a execução sobre as 22 janelas, depois da *tag* do manifesto) |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | em curso: eventos dos sete ativos (pacote 6), painel conjunto e validações (pacote 7), quatro modelos, sementes, seleção das 12 tentativas e medição de tempo (pacote 8); 22 janelas dos quatro modelos, linha de base, tabela da medida sem intervalo, tabela por ativo, nota, AB por janela e verificações (pacote 9) |
-| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12); T9 e reprodução (pacote 13); verificações dos blocos de 20 e das regras de estado de 100 e 250 (pacote 14); execução congelada, tabelas em LaTeX, comparação da repetição e conteúdo da *tag* (pacote 15) |
+| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12); T9 e reprodução (pacote 13); verificações dos blocos de 20 e das regras de estado de 100 e 250 (pacote 14); execução congelada, tabelas em LaTeX, comparação da repetição e conteúdo da *tag* (pacote 15); `-v2`: sementes, arredondamento, JCP líquido, pasta parcial e coleta de 14/11 (pacote 16), reprodução por terceiro: ZIPs, coleta no software, tabela de fatores e história 6 (pacote 18) |
 
 ## Glossário
 

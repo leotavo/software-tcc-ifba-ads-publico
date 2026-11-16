@@ -11,8 +11,10 @@ comentário. A lista é um multiconjunto: uma linha que se repete no arquivo apa
 cada entrada consome uma ocorrência da recoleta. Nada é normalizado (nem `\\r\\n`, nem fim de arquivo sem quebra de
 linha): o alvo são os bytes.
 
-Regra (ADR-0013, §6e, 11/11/2026): linha da recoleta que não está na lista sobra, é listada e aceita; se faltar uma
-linha da lista, a reconstrução para e nada é gravado. Sobras e faltas saem com a chave (ativo ou emissora, último dia
+Regra (ADR-0013, §6e, decisão do autor de 16/11/2026, sob o item (c) de 13/11, que supersede o item (b) de 11/11):
+linha da recoleta que não está na lista sobra e é listada no registro, mas não entra nos bytes gravados (a reprodução
+usa os bytes do estudo); se faltar uma linha da lista, a reconstrução para e nada é gravado, e a coleta passa pela
+tabela de fatores (`python -m avaliacao --coletar`). Sobras e faltas saem com a chave (ativo ou emissora, último dia
 "com" e tipo) e o SHA-256 da linha, sem valor; de uma linha que falta só se conhecem a posição e o SHA-256. Os arquivos
 só vão para `dados/` se o SHA-256 final de cada um for o lido de `manifesto.toml`.
 
@@ -158,7 +160,7 @@ def conferir(nome, recoleta, lista, esperado, colunas):
         f"  SHA-256 da recoleta, como veio: {sha256(recoleta)}",
         f"  linhas na recoleta: {feito.linhas_recoleta} | entradas na lista: {len(lista)} "
         f"(distintas: {len(set(lista))})",
-        f"  linhas que sobram (aceitas): {len(feito.sobras)}",
+        f"  linhas que sobram (descartadas; os bytes do estudo seguem): {len(feito.sobras)}",
     ]
     texto += [f"    sobra, linha {s.linha} da recoleta: {s.chave} | SHA-256 da linha {s.sha}" for s in feito.sobras]
     texto.append(f"  linhas que faltam: {len(feito.faltas)}")
@@ -226,8 +228,8 @@ def main(argumentos=None):
         confere = all(no_lugar for no_lugar, _ in gravados)
     else:
         texto.append(
-            "resultado: NÃO reconstruído; nada foi gravado. Os bytes registrados seguem como a execução oficial "
-            "(ADR-0013, §6e): mesmo procedimento, não os mesmos bytes"
+            "resultado: NÃO reconstruído (falta linha); nada foi gravado aqui. A coleta passa pela tabela de fatores "
+            "(python -m avaliacao --coletar; ADR-0013, §6e, 16/11/2026)"
         )
     registro = opcoes.registro or os.path.join(opcoes.recoleta, "reconstrucao.saida.txt")
     os.makedirs(os.path.dirname(os.path.abspath(registro)), exist_ok=True)

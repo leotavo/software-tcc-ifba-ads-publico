@@ -2,6 +2,8 @@
 
 RF28: "gravar caminho e SHA-256 dos dados no manifesto". A coleta refeita só serve à execução se sair com o SHA-256 do
 manifesto; estes testes cobrem o caminho da recoleta até esse SHA-256, com CSV sintético (nenhum dado do portal).
+Desde o pacote 18 (A2-A), uma coleta com outros bytes passa pela tabela de fatores só em `--coletar`, `--fatores` e
+`--historia-6`; as execuções registradas exigem os bytes do manifesto.
 `coleta/` fica fora de `src/` e do `pythonpath` do projeto: os módulos são carregados pelo caminho.
 """
 
@@ -150,7 +152,8 @@ def test_comando_grava_os_dois_arquivos_quando_o_sha_e_o_do_manifesto(tmp_path, 
     assert (destino / "proventos_b3.csv").read_bytes() == REGISTRADO
     assert (destino / "eventos_portal_b3.csv").is_file()
     registro = (pasta / "reconstrucao.saida.txt").read_text(encoding="utf-8")
-    assert "linhas que sobram (aceitas): 1" in registro and "BBBB4 | 15/09/2026 | DIVIDENDO" in registro
+    assert "linhas que sobram (descartadas; os bytes do estudo seguem): 1" in registro
+    assert "BBBB4 | 15/09/2026 | DIVIDENDO" in registro
     assert "igual ao do manifesto: sim" in registro
     impresso = capsys.readouterr().out
     for valor in ("7,77", "0,11", "0,22", "0,50", "1,00"):  # o registro vai para o git: sem valor de provento

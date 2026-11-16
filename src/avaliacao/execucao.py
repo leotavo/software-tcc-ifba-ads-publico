@@ -32,6 +32,7 @@ from avaliacao.eventos import (
     pendentes,
     saltos_marcados,
 )
+from avaliacao.fatores import arquivos_do_portal, aviso, conferir_coleta
 from avaliacao.medida import ab_das_validacoes, escolher
 from avaliacao.modelos import linhas_elegiveis, parametro_da_grade, prever, sementes_do_corte, treinar_janela
 from avaliacao.particao import conferir_sem_vazamento, janelas_de_teste, origens_de_validacao, particionar
@@ -94,7 +95,12 @@ def _serie_ajustada(bruto: pd.DataFrame, ativo: str, valores: dict) -> pd.DataFr
     return ajustar(serie, fatores(serie, proventos, capital))
 
 
-def montar_painel(valores: dict, ate: pd.Timestamp | None = None, ativos: list[str] | None = None) -> pd.DataFrame:
+def montar_painel(
+    valores: dict,
+    ate: pd.Timestamp | None = None,
+    ativos: list[str] | None = None,
+    aceitar_coleta: bool = False,
+) -> pd.DataFrame:
     """Painel dos `ativos` (a LREN3, se nenhum): preços ajustados, fim do rótulo, rótulo, atributos (arredondados a
     `[atributos] algarismos_significativos`, pacote 16) e os três estados.
 
@@ -103,13 +109,18 @@ def montar_painel(valores: dict, ate: pd.Timestamp | None = None, ativos: list[s
     ABEV3 começa em 11/11/2013). O estado do dia vem do BOVA11 bruto, por data, para todos os ativos.
 
     Para a execução se os dados diferem do manifesto, se o T0 falha ou se algum evento de capital ainda não foi
-    conferido (RF03). Com `ate`, as séries são cortadas antes dessa data, antes do ajuste: os eventos e proventos
-    de `ate` em diante não entram, e nenhum cálculo usa preço desse período.
+    conferido (RF03): todo arquivo de `dados/` com o SHA-256 do manifesto (RF28). Só com `aceitar_coleta` (a história 6;
+    decisão do autor de 16/11/2026, crítica do pacote 18, A2-A), um arquivo da coleta do portal com outros bytes passa
+    se a coleta der a tabela de fatores versionada nos ativos do painel (G4 e V3: `fatores.conferir_coleta`); as
+    execuções registradas (Fase 1, 2, 3 e congelada) exigem os bytes. Os ZIPs, só pelo SHA-256. Com
+    `ate`, as séries são cortadas antes dessa data, antes do ajuste: os eventos e proventos de `ate` em diante não
+    entram, e nenhum cálculo usa preço desse período.
     """
     codigos = list(ativos) if ativos is not None else [ATIVO]
     if not codigos or len(set(codigos)) != len(codigos) or not set(codigos) <= set(valores["ativos"]["codigos"]):
         raise ValueError(f"ativos vazios, repetidos ou fora do manifesto: {codigos}")
-    manifesto.conferir_dados(valores)
+    aceitos = arquivos_do_portal(valores) if aceitar_coleta else ()  # A2-A: RF28 estrito fora da história 6
+    diferentes = manifesto.conferir_dados(valores, aceitar=aceitos)
     referencia = valores["ativos"]["referencia_estado"]
     bruto = ler_zips(
         manifesto.arquivos_cotahist(valores),
@@ -118,6 +129,9 @@ def montar_painel(valores: dict, ate: pd.Timestamp | None = None, ativos: list[s
         valores["dados"]["codificacao"],
     )
     conferir(bruto)
+    if diferentes:  # G4 e V3 (pacote 18): coleta com outros bytes, aceita; vale se der a tabela de fatores versionada
+        conferir_coleta(bruto, codigos, valores)  # série inteira, antes do corte de `ate`
+        print(aviso(diferentes))
     if ate is not None:
         bruto = bruto[bruto["data"] < ate].reset_index(drop=True)
     conferir_regras(

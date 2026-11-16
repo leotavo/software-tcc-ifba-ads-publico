@@ -236,6 +236,7 @@ def conteudo_da_tag(
     comparacao: pd.DataFrame,
     arquivos_b: tuple[str, ...],
     campos: dict[str, str],
+    algarismos: int,
 ) -> str:
     """Grava em `destino` (inexistente ou vazio) o que vai para a *tag* e devolve a mensagem da *tag* anotada.
 
@@ -256,7 +257,7 @@ def conteudo_da_tag(
     if temporario.exists():
         shutil.rmtree(temporario)  # sobra de uma tentativa interrompida, gravada só por esta função
     try:
-        mensagem = _gravar(pasta, repetida, temporario, somas, arquivos_b, campos, comparacao)
+        mensagem = _gravar(pasta, repetida, temporario, somas, arquivos_b, campos, comparacao, algarismos)
     except BaseException:
         shutil.rmtree(temporario, ignore_errors=True)
         raise
@@ -266,7 +267,7 @@ def conteudo_da_tag(
     return mensagem
 
 
-def _gravar(pasta, repetida, alvo, somas, arquivos_b, campos, comparacao) -> str:
+def _gravar(pasta, repetida, alvo, somas, arquivos_b, campos, comparacao, algarismos) -> str:
     (alvo / "medida").mkdir(parents=True)
     linhas = {
         **campos,
@@ -287,6 +288,10 @@ def _gravar(pasta, repetida, alvo, somas, arquivos_b, campos, comparacao) -> str
         linhas[f"{nome}.sha256"] = somas[nome]
         linhas[f"{nome}.sem_rotulo_sha256"] = _sha256(reduzido)
         linhas[f"{nome}.linhas"] = str(reduzido.count(b"\n") - 1)
+    listados = (pasta / LISTADOS).read_bytes()  # crítica do pacote 18, A1 (X de J2): a referência da história 6
+    if _sha256(listados) != somas[LISTADOS]:
+        raise RuntimeError(f"{LISTADOS} difere do SHA256SUMS registrado na etapa A")
+    linhas[CAMPO_LISTADOS] = _sha256(listados_arredondados(listados, algarismos))
     for nome in (*DA_ETAPA_A, *(f"medida/{n}" for n in arquivos_b)):
         conteudo = (pasta / nome).read_bytes()
         if _sha256(conteudo) != somas[nome]:
@@ -306,3 +311,126 @@ def _gravar(pasta, repetida, alvo, somas, arquivos_b, campos, comparacao) -> str
     (alvo / "mensagem-tag.txt").write_text(mensagem, "utf-8", newline="\n")
     (alvo / "SHA256SUMS").write_text(sha256_dos_arquivos(alvo), "utf-8", newline="\n")
     return mensagem
+
+
+# História 6 (G4, alternativa C, decisão do autor de 13/11/2026; pacote 18): com os dados da B3, recolocar o rótulo nas
+# previsões da tag e refazer só a etapa B, sem treinar, conferindo cada passo contra o que a tag registrou.
+MENSAGEM = "mensagem-tag.txt"
+SOMAS_ETAPA_A = "SHA256SUMS-etapa-a"
+SOMAS_ETAPA_B = "medida/SHA256SUMS-etapa-b"
+LISTADOS = "proventos-listados.csv"
+# Crítica do pacote 18, A1 (X de J2, decisão do autor de 16/11/2026): a tag não leva os proventos listados (valores do
+# portal), só o SHA-256 do arquivo com o float completo; a soma por data depende da ordem das linhas da coleta. A
+# mensagem da tag passa a levar o SHA-256 da forma arredondada, e a história 6 confere o arquivo refeito por ela.
+CAMPO_LISTADOS = f"{LISTADOS}.arredondado_sha256"
+DEPOIS_DO_ROTULO = "semente_manifesto"  # nas previsões, `rotulo` vem logo depois desta coluna (execucao.py)
+PROCEDENCIA_RELATORIO = (  # linhas do relatório que dizem de onde a etapa B leu e com que comando (história 6)
+    (r"(?m)^- \*Commit\*: .*$", "- *Commit*: <commit e pasta da etapa A>"),
+    (r"(?m)^- Comando: .*$", "- Comando: <comando>"),
+)
+
+
+def ler_somas(caminho: Path) -> dict[str, str]:
+    """{arquivo: SHA-256} de um `SHA256SUMS` (`soma  nome` por linha)."""
+    somas = {}
+    for linha in caminho.read_text("utf-8").splitlines():
+        soma, nome = linha.split("  ", 1)
+        somas[nome] = soma
+    return somas
+
+
+def ler_mensagem(texto: str) -> dict[str, str]:
+    """Os campos `chave = valor` da mensagem da *tag* (`mensagem-tag.txt`)."""
+    return dict(linha.split(" = ", 1) for linha in texto.splitlines() if " = " in linha)
+
+
+def conferir_pasta_da_tag(pasta: Path) -> dict[str, str]:
+    """Para se um arquivo listado no `SHA256SUMS` da pasta da *tag* faltar ou tiver outro SHA-256, ou se houver
+    arquivo na pasta fora dele; devolve as somas."""
+    somas = ler_somas(pasta / "SHA256SUMS")
+    for nome, soma in somas.items():
+        arquivo = pasta / nome
+        if not arquivo.is_file() or _sha256(arquivo.read_bytes()) != soma:
+            raise RuntimeError(f"{pasta.name}: {nome} ausente ou diferente do SHA256SUMS da tag")
+    fora = sorted(p.relative_to(pasta).as_posix() for p in pasta.rglob("*") if p.is_file())
+    fora = [nome for nome in fora if nome not in somas and nome != "SHA256SUMS"]
+    if fora:
+        raise RuntimeError(f"{pasta.name}: arquivos fora do SHA256SUMS da tag: {fora}")
+    return somas
+
+
+def listados_arredondados(conteudo: bytes, algarismos: int) -> bytes:
+    """A forma canônica de `proventos-listados.csv` (ativo, data "com", tipos e valor): o valor arredondado a
+    `algarismos` algarismos significativos pela regra dos atributos (`float(format(x, ".{n-1}e"))`, escrito com `repr`),
+    as outras colunas como estão. Duas somas da mesma data em ordens diferentes dão a mesma forma (crítica do pacote
+    18, A1)."""
+    if type(algarismos) is not int or not 1 <= algarismos <= 17:
+        raise ValueError(f"algarismos significativos {algarismos!r}: inteiro de 1 a 17")
+    linhas = conteudo.decode("utf-8").split("\n")
+    if linhas[0] != "ativo,data_com,tipos,valor" or linhas[-1] != "":
+        raise ValueError(f"{LISTADOS}: cabeçalho {linhas[0]!r} ou fim de arquivo fora do esperado")
+    saida = [linhas[0]]
+    for linha in linhas[1:-1]:
+        *chave, valor = linha.split(",")
+        if len(chave) != 3:
+            raise ValueError(f"{LISTADOS}: linha com {len(chave) + 1} campos: {linha!r}")
+        saida.append(",".join([*chave, repr(float(format(float(valor), f".{algarismos - 1}e")))]))
+    return ("\n".join(saida) + "\n").encode("utf-8")
+
+
+def com_rotulo(sem_rotulo: bytes, rotulos: dict[tuple[str, str], int]) -> bytes:
+    """O CSV da *tag* com a coluna `rotulo` de volta, logo depois de `DEPOIS_DO_ROTULO`, com o rótulo de cada linha
+    tirado de `rotulos` por (ativo, data). Os outros campos ficam byte a byte. Para se faltar o rótulo de alguma linha
+    ou se o arquivo já tiver a coluna."""
+    texto = sem_rotulo.decode("utf-8")
+    if not texto.endswith("\n") or "\r" in texto or '"' in texto:
+        raise ValueError("CSV da tag sem LF no fim, com CR ou com aspas")
+    linhas = texto[:-1].split("\n")
+    campos = linhas[0].split(",")
+    if COLUNA_FORA in campos:
+        raise ValueError(f"o CSV já tem a coluna {COLUNA_FORA!r}")
+    posicao = campos.index(DEPOIS_DO_ROTULO) + 1
+    ativo, data = campos.index("ativo"), campos.index("data")
+    saida, faltam = [",".join([*campos[:posicao], COLUNA_FORA, *campos[posicao:]])], []
+    for numero, linha in enumerate(linhas[1:], start=2):
+        partes = linha.split(",")
+        if len(partes) != len(campos):
+            raise ValueError(f"linha {numero}: {len(partes)} campos; o cabeçalho tem {len(campos)}")
+        rotulo = rotulos.get((partes[ativo], partes[data]))
+        if rotulo is None:
+            faltam.append((partes[ativo], partes[data]))
+            continue
+        saida.append(",".join([*partes[:posicao], str(int(rotulo)), *partes[posicao:]]))
+    if faltam:
+        raise ValueError(f"{len(faltam)} linhas sem rótulo nos dados lidos; primeiras: {faltam[:5]}")
+    return ("\n".join(saida) + "\n").encode("utf-8")
+
+
+def comparar_com_a_tag(medida: Path, pasta_tag: Path, arquivos_b: tuple[str, ...]) -> pd.DataFrame:
+    """A etapa B refeita (`medida`) contra a da *tag*, arquivo a arquivo, pelos SHA-256 de `SHA256SUMS-etapa-b`.
+
+    Todo arquivo da lista fechada tem de ser igual byte a byte, salvo o relatório, que tem de ser igual com as linhas
+    voláteis (`VOLATEIS_RELATORIO`) e as de procedência (*commit* com a pasta da etapa A e comando) mascaradas.
+    `aceito` diz se a diferença é a permitida."""
+    somas = ler_somas(pasta_tag / SOMAS_ETAPA_B)
+    linhas = []
+    for nome in arquivos_b:
+        arquivo = medida / nome
+        if not arquivo.is_file() or nome not in somas:
+            linhas.append({"arquivo": nome, "igual": "nao", "aceito": "nao", "nota": "ausente de um dos lados"})
+            continue
+        if _sha256(arquivo.read_bytes()) == somas[nome]:
+            linhas.append({"arquivo": nome, "igual": "sim", "aceito": "sim", "nota": ""})
+            continue
+        aceito, nota = "nao", "difere"
+        if f"medida/{nome}" == RELATORIO:
+
+            def mascarado(texto: str) -> str:
+                for padrao, troca in PROCEDENCIA_RELATORIO:
+                    texto = re.sub(padrao, troca, texto)
+                return relatorio_sem_volateis(texto)
+
+            if mascarado(arquivo.read_text("utf-8")) == mascarado((pasta_tag / RELATORIO).read_text("utf-8")):
+                aceito, nota = "sim", "relatório: horários, máquina, commit com a pasta da etapa A e comando"
+        linhas.append({"arquivo": nome, "igual": "nao", "aceito": aceito, "nota": nota})
+    return pd.DataFrame(linhas, columns=["arquivo", "igual", "aceito", "nota"])

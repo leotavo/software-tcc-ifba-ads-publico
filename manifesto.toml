@@ -12,6 +12,9 @@
 # do texto): mudam `[sementes] por_janela` (G1), `[eventos] jcp` (G11) e os dados do portal (V4, coleta nova); entram
 # `[atributos] algarismos_significativos` (V2, G9) e `[eventos] jcp_fator` e `jcp_fonte`. A tag passa a manifesto-v4 no
 # pacote 20 (ADR-0016), antes de qualquer execução; até lá `[estudo] tag` fica como está.
+# Pacote 18 (16/11/2026; G4, alternativa C, e V3): entram `[dados] cotahist_endereco`, `fatores`, `fatores_sha256` e
+# `fatores_algarismos_significativos`. A coleta do portal com outros bytes passa pela tabela de fatores só em
+# `--coletar`, `--fatores` e `--historia-6`; as execuções exigem os bytes de [dados.sha256] (A2-A da crítica 18).
 
 [estudo]
 objetivo = "descritivo"
@@ -211,9 +214,13 @@ pytest = "8.4.2"
 [dados]
 pasta = "dados" # fora do git (direitos e tamanho); só nome e SHA-256 aqui
 cotahist = "COTAHIST_A{ano}.ZIP" # arquivo anual da B3, um TXT dentro, de ano_inicio a ano_fim
+cotahist_endereco = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_A{ano}.ZIP" # G4 (pacote 18): de onde `--baixar` traz cada ano; vale o SHA-256 de [dados.sha256]
 codificacao = "latin-1"
 proventos = "proventos_b3-2026-11-14.csv" # coleta de 14/11/2026 no portal da B3 (V4), reconstruída na ordem das listas de coleta/ (crítica do pacote 16, A2, alternativa C): as mesmas 1.215 linhas da de 10/10, com os bytes dela; como veio, SHA-256 08b09bd5...
 portal_eventos = "eventos_portal_b3-2026-11-14.csv" # stockDividends do portal da B3, coleta de 14/11/2026 (V4); mesmos bytes da de 07/11
+fatores = "fatores.csv" # V3 (pacote 18): tabela de fatores 2010-2025 (ativo, data "com", tipo, fator), no git; confere uma coleta do portal com outros bytes (G4, C)
+fatores_sha256 = "59fe60b6d28670cb05b65cb1e53b1d81aa8abbe2c055787bd1d17b999deedf85" # crítica do pacote 18, A4-B (16/11/2026): a tabela só é lida com estes bytes (LF; -text no .gitattributes)
+fatores_algarismos_significativos = 12 # o fator gravado e o da conferência, arredondados pela regra de [atributos] (V2); a coleta passa se todos baterem. Vale também para o valor de proventos-listados.csv na forma arredondada que a tag -v2 registra e a história 6 confere (crítica 18, A1)
 # Os arquivos da -v1 (proventos_b3.csv de 10/10 e eventos_portal_b3.csv de 07/11) ficam em dados/ com os bytes de antes;
 # os SHA-256 deles estão na tag manifesto-v3.
 

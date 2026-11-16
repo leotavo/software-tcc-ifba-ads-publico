@@ -391,7 +391,7 @@ def test_v2_montar_painel_arredonda_a_matriz_unica_antes_do_treino(monkeypatch):
         ],
         ignore_index=True,
     )
-    monkeypatch.setattr(execucao.manifesto, "conferir_dados", lambda valores: None)
+    monkeypatch.setattr(execucao.manifesto, "conferir_dados", lambda valores, aceitar=(): [])
     monkeypatch.setattr(execucao, "ler_zips", lambda *args, **kwargs: bruto)
     monkeypatch.setattr(execucao, "conferir_regras", lambda *args: None)
     monkeypatch.setattr(execucao, "_serie_ajustada", lambda b, ativo, v: b[b["ativo"] == ativo].reset_index(drop=True))
