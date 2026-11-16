@@ -43,6 +43,11 @@ def test_t9_nas_previsoes_reais_com_o_b_do_estudo_e_o_centro_do_nulo(teste, valo
     assert (tabela["folga_inferior_pp"] != "").all() and (tabela["folga_superior_pp"] != "").all()
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="pacote 16 (G1): as previsões da -v1 em ORIGEM somam o índice da janela às sementes e a conferência nova as "
+    "recusa; o pacote 20 aponta ORIGEM e REGISTRADA para as execuções da -v2 (O1 do painel 94, 14/11/2026)",
+)
 @pytest.mark.rf("RNF1", "RF35", "RF31")
 def test_duas_execucoes_da_fase_3_em_dois_processos_com_b_de_reproducao(teste, tmp_path):
     pastas = [tmp_path / "processo-1", tmp_path / "processo-2"]

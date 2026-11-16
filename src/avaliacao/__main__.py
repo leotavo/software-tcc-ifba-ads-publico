@@ -163,6 +163,42 @@ def _relativo(caminho: Path) -> str:
     return (caminho.relative_to(manifesto.RAIZ) if caminho.is_relative_to(manifesto.RAIZ) else caminho).as_posix()
 
 
+PARCIAL = ".parcial"  # G7 (pacote 16): sufixo da pasta enquanto a etapa grava
+TENTATIVAS_RENAME = 5  # crítica do pacote 16, A4: o Windows pode negar o rename logo depois de gravar
+
+
+def _pasta_parcial(final: Path) -> Path:
+    """Cria e devolve `<final>.parcial`, onde a etapa grava (G7, decisão do autor de 13/11/2026, pacote 16).
+
+    Só `_concluir`, depois do `SHA256SUMS` e antes da linha em `execucoes.tsv`, a renomeia para `final`: pasta sem o
+    sufixo é etapa completa, e o registro vem logo depois (crítica do pacote 16, A4). A parcial é por etapa: na
+    congelada, se a etapa B falhar, fica `fase3-…/` sem sufixo (etapa A completa e registrada) com `medida.parcial/`
+    dentro, e `--fase 3 --medida` refaz a etapa B. Para se `final` ou a parcial já existirem (sobra de tentativa
+    interrompida fica para quem a abrir, sem nada gravado por cima).
+    """
+    parcial = final.with_name(final.name + PARCIAL)
+    if final.exists() or parcial.exists():
+        raise RuntimeError(f"{_relativo(final)}: a pasta ou a parcial já existe")
+    parcial.mkdir(parents=True)
+    return parcial
+
+
+def _concluir(parcial: Path) -> Path:
+    """Renomeia a pasta parcial para o nome final e o devolve (G7). Rename negado pelo sistema (`PermissionError`, que o
+    Windows dá quando outro processo ainda segura um arquivo recém-gravado) tenta de novo, com espera crescente, até
+    `TENTATIVAS_RENAME` vezes; depois, para com a parcial no lugar (crítica do pacote 16, A4)."""
+    final = parcial.with_name(parcial.name.removesuffix(PARCIAL))
+    for tentativa in range(1, TENTATIVAS_RENAME + 1):
+        try:
+            parcial.rename(final)
+            return final
+        except PermissionError:
+            if tentativa == TENTATIVAS_RENAME:
+                raise
+            time.sleep(0.2 * tentativa)
+    raise AssertionError("inalcançável")
+
+
 def _maquina() -> str:
     return f"{platform.node()}; {platform.platform()}; {platform.processor()}"
 
@@ -196,8 +232,7 @@ def fase_1(ate_selecao: bool) -> None:
     tag = None if ate_selecao else conferir_tag_do_manifesto(TAG_MANIFESTO)  # antes de qualquer cálculo
     valores = manifesto.carregar()
     inicio = datetime.now().astimezone()
-    pasta = SAIDAS / f"fase1-{inicio:%Y%m%dT%H%M%S}-{commit}"
-    pasta.mkdir(parents=True)
+    pasta = _pasta_parcial(SAIDAS / f"fase1-{inicio:%Y%m%dT%H%M%S}-{commit}")
     estado = colunas_estado(valores)[0]
     grade = valores["grade"]["logistica"]["C"]
     validacao, aquecimento, C, C_tipos, selecao, selecao_sha256, tipos = selecao_da_fase_1(valores, pasta)
@@ -206,6 +241,7 @@ def fase_1(ate_selecao: bool) -> None:
     if ate_selecao:
         (pasta / "mensagem-tag.txt").write_text(mensagem_da_tag(C, selecao_sha256), "utf-8", newline="\n")
         (pasta / "SHA256SUMS").write_text(sha256_dos_arquivos(pasta), "utf-8", newline="\n")
+        pasta = _concluir(pasta)
         _registrar(inicio, commit, comando, pasta, aquecimento, len(validacao), refs)
         print(f"mensagem da tag em {_relativo(pasta / 'mensagem-tag.txt')}")
         return
@@ -242,6 +278,7 @@ def fase_1(ate_selecao: bool) -> None:
             "maquina": _maquina(),
             "versoes": versoes(),
             **refs,
+            "proventos_arquivo": valores["dados"]["proventos"],
             "tentativas": len(grade),
             "modelo": MODELO,
             "parametro": "C",
@@ -260,6 +297,7 @@ def fase_1(ate_selecao: bool) -> None:
     )
     (pasta / "relatorio-execucao.md").write_text(texto, "utf-8", newline="\n")
     (pasta / "SHA256SUMS").write_text(sha256_dos_arquivos(pasta), "utf-8", newline="\n")
+    pasta = _concluir(pasta)
     _registrar(inicio, commit, comando, pasta, aquecimento_todo, len(validacao) + len(teste), refs)
     print(f"AB alta {medida['ab_alta']:.4f}; AB baixa {medida['ab_baixa']:.4f}; d {medida['d']:+.4f}; em {pasta.name}")
 
@@ -314,9 +352,8 @@ def fase_2_completa() -> None:
     valores = manifesto.carregar()
     campos = ler_mensagem_da_tag_dos_modelos(tag["mensagem"], list(valores["grade"]))
     inicio = datetime.now().astimezone()
-    pasta = SAIDAS / f"fase2-{inicio:%Y%m%dT%H%M%S}-{commit}"
-    pasta.mkdir(parents=True)
-    etapa_a_fase_2(pasta, valores, campos, tag, commit, inicio)
+    parcial = _pasta_parcial(SAIDAS / f"fase2-{inicio:%Y%m%dT%H%M%S}-{commit}")
+    pasta = etapa_a_fase_2(parcial, valores, campos, tag, commit, inicio)
     origem = conferir_origem_da_etapa_b(pasta)
     etapa_b_fase_2(origem, pasta / "medida", valores, commit, COMANDO_FASE_2 + MARCA_ETAPA_B)
 
@@ -334,9 +371,8 @@ def fase_3_congelada() -> None:
     _conferencias_da_fase_3(valores)  # antes de treinar: manifesto errado não gasta a etapa A
     campos = ler_mensagem_da_tag_dos_modelos(tag["mensagem"], list(valores["grade"]))
     inicio = datetime.now().astimezone()
-    pasta = SAIDAS / f"fase3-{inicio:%Y%m%dT%H%M%S}-{commit}"
-    pasta.mkdir(parents=True)
-    etapa_a_fase_2(pasta, valores, campos, tag, commit, inicio, COMANDO_FASE_3 + MARCA_ETAPA_A)
+    parcial = _pasta_parcial(SAIDAS / f"fase3-{inicio:%Y%m%dT%H%M%S}-{commit}")
+    pasta = etapa_a_fase_2(parcial, valores, campos, tag, commit, inicio, COMANDO_FASE_3 + MARCA_ETAPA_A)
     origem = conferir_origem_da_etapa_b(pasta)
     etapa_b_fase_2(
         origem,
@@ -357,14 +393,15 @@ def etapa_a_fase_2(
     commit: str,
     inicio: datetime,
     comando: str = COMANDO_FASE_2 + MARCA_ETAPA_A,
-) -> None:
+) -> Path:
     """Etapa A da Fase 2: seleção refeita e conferida contra a *tag*; só então o painel inteiro e as previsões.
 
     Ordem: seleção no painel canônico cortado antes de 2015 e conferência de valor, `selecao.csv`, matriz de atributos e
     tentativas (`conferir_escolhas_da_tag`); painel inteiro dos sete ativos; alarme de saltos; proventos listados;
     previsões dos quatro (sementes conferidas) e da linha de base. Grava `etapa-a.json` com o que a etapa B precisa e
     não está nos CSV, o `SHA256SUMS` da pasta e uma linha em `execucoes.tsv` com `comando` (o da Fase 2 ou, na execução
-    congelada, o da Fase 3; pacote 15).
+    congelada, o da Fase 3; pacote 15). `pasta` é a parcial (`_pasta_parcial`, G7): renomeada depois do `SHA256SUMS` e
+    antes do registro; devolve a pasta final.
     """
     estado = colunas_estado(valores)[0]
     validacao, aquecimento, contagem, painel_cortado = ensaio_validacao_dos_modelos(valores)
@@ -413,8 +450,10 @@ def etapa_a_fase_2(
     }
     (pasta / "etapa-a.json").write_text(json.dumps(resumo, ensure_ascii=False, indent=2) + "\n", "utf-8", newline="\n")
     (pasta / "SHA256SUMS").write_text(sha256_dos_arquivos(pasta), "utf-8", newline="\n")
+    pasta = _concluir(pasta)
     linhas = len(validacao) + len(teste) + len(base)
     _registrar(inicio, commit, comando, pasta, aquecimento_todo, linhas, refs)
+    return pasta
 
 
 def _ler_registro() -> list[dict]:
@@ -537,7 +576,8 @@ def etapa_b_fase_2(
         sensibilidade.conferir_datas(teste, valores)
         alternativas = sensibilidade.regras_alternativas(teste[teste["modelo"].isin(modelos)], valores)
         tabela_episodios = sensibilidade.episodios(teste, estado, valores)
-    saida.mkdir(parents=True)  # depois de ler a origem e das conferências baratas: erro de configuração não deixa pasta
+    # Depois de ler a origem e das conferências baratas: erro de configuração não deixa pasta. Grava na parcial (G7).
+    saida = _pasta_parcial(saida)
     if fase == 3:
         extras_t9 = _t9_da_fase_3(teste, valores, estado, saida)  # pacote 13; antes dos intervalos (crítica, A5)
         tabela_intervalos, replicas, tabela_retiradas, extras, blocos_s = _intervalos_da_fase_3(
@@ -589,6 +629,7 @@ def etapa_b_fase_2(
             "maquina": _maquina(),
             "versoes": versoes(),
             **refs,
+            "proventos_arquivo": valores["dados"]["proventos"],
             "tentativas": resumo["tentativas"],
             "selecao_md": f"```\n{selecao.to_string(index=False)}\n```",
             "ativos": ", ".join(valores["ativos"]["codigos"]),
@@ -607,6 +648,7 @@ def etapa_b_fase_2(
     )
     (saida / "relatorio-execucao.md").write_text(texto, "utf-8", newline="\n")
     (saida / "SHA256SUMS").write_text(sha256_dos_arquivos(saida), "utf-8", newline="\n")
+    saida = _concluir(saida)
     _registrar(inicio, commit, comando, saida, resumo["aquecimento"], len(teste) + len(base), refs)
     desfechos_ = dict(zip(tabela["modelo"], tabela["desfecho"], strict=True))
     for modelo, medida in medidas.items():
@@ -905,8 +947,7 @@ def selecao_da_fase_2() -> None:
     commit = commit_limpo()
     valores = manifesto.carregar()
     inicio = datetime.now().astimezone()
-    pasta = SAIDAS / f"fase2-{inicio:%Y%m%dT%H%M%S}-{commit}"
-    pasta.mkdir(parents=True)
+    pasta = _pasta_parcial(SAIDAS / f"fase2-{inicio:%Y%m%dT%H%M%S}-{commit}")
     estado = colunas_estado(valores)[0]
 
     pasta_fase_1 = pasta / "fase1"
@@ -931,6 +972,7 @@ def selecao_da_fase_2() -> None:
         newline="\n",
     )
     (pasta / "SHA256SUMS").write_text(sha256_dos_arquivos(pasta), "utf-8", newline="\n")
+    pasta = _concluir(pasta)
     refs = {k: validacao[k].iloc[0] for k in ("eventos_sha256", "proventos_sha256")}
     _registrar(inicio, commit, comando, pasta, aquecimento, len(validacao), refs)
     vitorias = estabilidade["escolhida"].value_counts().to_dict()

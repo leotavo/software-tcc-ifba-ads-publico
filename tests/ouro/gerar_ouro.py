@@ -16,8 +16,8 @@ R-6), `saltos-marcados.csv` (alarme do produto, RF05, sobre as sete séries ajus
 (R-5: a leitura de 28/09 sobre a série bruta, pela cópia fixada, e a recontagem do produto sobre a série ajustada).
 
 Os CSV gravados aqui são versionados e não levam preço nem valor de provento (RNF3; crítica do pacote 15, A1): saem
-sem `COLUNAS_FORA_DO_GIT` (`fechamento_com`, `salto`, `provento`, `residuo`); as tabelas devolvidas aos testes, com
-elas.
+sem `COLUNAS_FORA_DO_GIT` (`fechamento_com`, `salto`, `provento`, `residuo` e, desde o pacote 16, `referencia`); as
+tabelas devolvidas aos testes, com elas.
 
 Uso, na raiz do repositório: python tests/ouro/gerar_ouro.py
 """
@@ -82,7 +82,8 @@ def _recorte(tabela: pd.DataFrame, inicio, fim) -> pd.DataFrame:
     return tabela[(tabela["data_com"] >= inicio) & (tabela["data_com"] < fim)]
 
 
-COLUNAS_FORA_DO_GIT = ["fechamento_com", "salto", "provento", "residuo"]  # preço e valores da B3 (RNF3)
+# Preço e valores da B3 (RNF3); `referencia`, o retorno do BOVA11 entre "com" e "ex", desde o pacote 16 (G3).
+COLUNAS_FORA_DO_GIT = ["fechamento_com", "salto", "provento", "residuo", "referencia"]
 
 
 def _sem_preco(tabela: pd.DataFrame) -> pd.DataFrame:
@@ -250,16 +251,21 @@ def gravar_saltos_e_taxas(valores: dict, pasta: Path) -> dict[str, pd.DataFrame 
     painel = ler_zips(
         manifesto.arquivos_cotahist(valores), ativos["codigos"], ativos["mercado"], valores["dados"]["codificacao"]
     )
-    buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer):
-        carregar_original("conta_saltos").main(str(manifesto.pasta_dados(valores)))
-    (pasta / "conta_saltos.saida.txt").write_text(buffer.getvalue(), encoding="utf-8", newline="\n")
+    texto = saida_do_conta_saltos(valores)  # G3 (pacote 16): não é mais gravada; o teste roda o oráculo na hora
     ajustadas = series_ajustadas(valores, painel)
     saltos = saltos_dos_sete(valores, ajustadas)
     _sem_preco(saltos).to_csv(pasta / "saltos-marcados.csv", index=False, lineterminator="\n", date_format="%Y-%m-%d")
     taxas = taxas_por_regime(valores, painel, ajustadas, carregar_original("conta_regime_e_alvo"))
     taxas.to_csv(pasta / "taxa-sobe-por-regime.csv", index=False, lineterminator="\n", float_format="%.6f")
-    return {"conta_saltos": buffer.getvalue(), "saltos": saltos, "taxas": taxas}
+    return {"conta_saltos": texto, "saltos": saltos, "taxas": taxas}
+
+
+def saida_do_conta_saltos(valores: dict) -> str:
+    """Saída da cópia fixada do script de 22/10 (oráculo do R-6) sobre `dados/`, em memória (G3, pacote 16)."""
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        carregar_original("conta_saltos").main(str(manifesto.pasta_dados(valores)))
+    return buffer.getvalue()
 
 
 def main() -> None:

@@ -275,8 +275,9 @@ COLUNAS_DA_LINHA = ["janela", "data", "ativo", "rotulo"]
 def _execucoes(previsoes: pd.DataFrame) -> pd.Series:
     """Identificador da execução de cada linha: a semente do manifesto (`semente_manifesto`), não a usada no treino.
 
-    No teste, a semente do treino é a do manifesto mais o índice da janela (`[sementes] por_janela`): a execução k usa
-    k na J00 e k + 21 na J21. Agrupar pela semente do treino misturaria execuções (crítica do pacote 9, A1). Previsões
+    Até a -v1, a semente do treino no teste era a do manifesto mais o índice da janela: a execução k usava k na J00 e
+    k + 21 na J21, e agrupar pela semente do treino misturaria execuções (crítica do pacote 9, A1). Desde o pacote 16
+    (G1), as duas são iguais; o agrupamento segue pela do manifesto. Previsões
     sem a coluna (as da validação do pacote 8 e as dos testes sintéticos antigos) usam a própria semente, que na
     validação é a do manifesto.
     """
@@ -310,8 +311,8 @@ def _por_semente(previsoes: pd.DataFrame, onde: str, coluna_estado: str) -> list
 
 def conferir_sementes_do_teste(previsoes: pd.DataFrame, valores: dict) -> None:
     """Para se algum modelo de `[sementes] aplica_a` não tiver, em cada janela, exatamente as sementes do manifesto
-    (`semente_manifesto`), ou se a semente do treino não for a do manifesto mais o índice da janela; ou se outro modelo
-    tiver semente (crítica do pacote 9, A1)."""
+    (`semente_manifesto`), ou se a semente do treino não for a do manifesto (G1, pacote 16: sem somar o índice da
+    janela); ou se outro modelo tiver semente (crítica do pacote 9, A1)."""
     sementes = sorted(valores["sementes"]["modelos"])
     for (modelo, janela), parte in previsoes.groupby(["modelo", "janela"], sort=False):
         manifesto_ = parte["semente_manifesto"]
@@ -321,9 +322,8 @@ def conferir_sementes_do_teste(previsoes: pd.DataFrame, valores: dict) -> None:
             continue
         if manifesto_.isna().any() or sorted(set(manifesto_)) != sementes:
             raise ValueError(f"{modelo} {janela}: sementes do manifesto {sorted(set(manifesto_.dropna()))}")
-        indice = int(janela[1:]) if janela.startswith("J") else 0
-        if not (parte["semente"] - manifesto_ == indice).all():
-            raise ValueError(f"{modelo} {janela}: semente do treino diferente da do manifesto + {indice}")
+        if not (parte["semente"] == manifesto_).all():
+            raise ValueError(f"{modelo} {janela}: semente do treino diferente da do manifesto")
 
 
 def _modelos_em_ordem(previsoes: pd.DataFrame) -> list[str]:

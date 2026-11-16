@@ -30,10 +30,13 @@ Ficam em `dados/`, fora do git (direitos e tamanho). O manifesto guarda o nome e
 para se algum faltar ou diferir.
 
 - `COTAHIST_A2010.ZIP` a `COTAHIST_A2025.ZIP`: séries históricas anuais da B3.
-- `proventos_b3.csv`: proventos coletados no portal de empresas listadas da B3 em 10/10/2026.
-- `eventos_portal_b3.csv`: eventos em ações (`stockDividends`) do mesmo portal, coletados em 07/11/2026 nas seis emissoras
-  de `[eventos] emissoras_portal`. A ABEV3 foi consultada (HTTP 200) e não tem nenhum evento em ações no portal; o
-  BOVA11 não é ação de emissora e não passa por ele.
+- `proventos_b3-2026-11-14.csv`: proventos coletados no portal de empresas listadas da B3 em 14/11/2026 (V4, pacote
+  16), como vieram: as mesmas 1.215 linhas da coleta de 10/10/2026, com as linhas empatadas em outra ordem.
+- `eventos_portal_b3-2026-11-14.csv`: eventos em ações (`stockDividends`) do mesmo portal, coletados em 14/11/2026 nas
+  seis emissoras de `[eventos] emissoras_portal`, com os mesmos bytes da coleta de 07/11/2026. A ABEV3 foi consultada
+  (HTTP 200) e não tem nenhum evento em ações no portal; o BOVA11 não é ação de emissora e não passa por ele.
+- `proventos_b3.csv` (10/10) e `eventos_portal_b3.csv` (07/11): os arquivos da `execucao-congelada-v1`, com os bytes de
+  antes; os SHA-256 deles estão no manifesto da *tag* `manifesto-v3`.
 
 **De onde vêm.** Os ZIPs anuais do COTAHIST estão na página de séries históricas da B3
 (<https://www.b3.com.br/pt_br/market-data-e-indices/servicos-de-dados/market-data/historico/mercado-a-vista/series-historicas/>;
@@ -72,6 +75,11 @@ python -m avaliacao --fase 3
   servidor, e não roda numa árvore exportada sem git.
 - **Se faltar linha** (o portal revisou ou retirou uma linha antiga), os bytes registrados seguem como a execução
   oficial, e a coleta refeita é o mesmo procedimento, não os mesmos bytes (ADR-0013, §6e, 11/11/2026).
+- **Coleta de 14/11/2026 (V4, pacote 16).** Os três coletores com `--saida dados/recoleta-2026-11-14`: 26 chamadas de
+  proventos e 6 de eventos. O reconstrutor não achou sobra nem falta nos dois arquivos (1.216 e 23 entradas) e refez os
+  bytes de 10/10 e de 07/11. A `-v2` usa os arquivos como vieram, com nome novo (seção "Dados"). As listas descrevem os
+  bytes da `-v1`: desde o pacote 16, o reconstrutor pede `--manifesto` com o manifesto da *tag* `manifesto-v3`
+  (`git show manifesto-v3:manifesto.toml`).
 - `python coleta/coleta_proventos_b3.py --saida PASTA --achatar` refaz o CSV de proventos dos JSON já gravados em `PASTA`,
   sem rede; `achata_p6.py` nunca usa a rede. As listas saem de `python coleta/reconstroi.py --gerar-lista ARQUIVO`.
 
@@ -112,6 +120,12 @@ ao bruto.
   passou do aquecimento.
 - **Dado inválido para.** Fechamento ausente ou datas fora de ordem param o rótulo, os atributos e o estado, sem
   depender de o T0 ter rodado antes.
+- **Arredondamento (V2 e G9, pacote 16).** Cada atributo vira o decimal mais próximo com
+  `[atributos] algarismos_significativos` (12) algarismos significativos (`float(format(x, ".11e"))`), uma vez, em
+  `montar_painel`: é a matriz única que os quatro modelos e a Fase 1 leem, antes de qualquer treino. Tira do treino as
+  diferenças de ordem 1e-14 que mudavam a escolha do GB; um valor perto da metade da última casa ainda pode virar.
+- **JCP líquido (G11, pacote 16).** `[eventos] jcp = "liquido"`: o valor de cada linha `JRS CAP PROPRIO` da coleta é
+  multiplicado por `jcp_fator` (0,85; IRRF de 15%, `jcp_fonte`) antes da soma por data "com". Até a `-v1`, bruto.
 
 ## Comando único (fatia R1)
 
@@ -204,8 +218,11 @@ atributos de dias anteriores. O oráculo é uma cópia fixada por SHA-256 do scr
 `tests/ouro/diferenca-filtro.txt`, que compara o filtro do produto com o desse script, e grava a conciliação de eventos
 dos sete ativos: `mudancas.csv` (toda mudança de DISMES, com a situação), `descartes.csv`, `mudancas-sem-salto.csv` (com
 a limitação no cabeçalho), `listados.csv` (datas de `RENDIMENTO` da PETR4; no relatório da Fase 2 desde o pacote 9, conferidas por `test_proventos_listados.py`) e
-`conciliacao-pendencias.txt`. A terceira parte grava `conta_saltos.saida.txt` (saída da cópia fixada do script de
-22/10, oráculo do R-6), `saltos-marcados.csv` (alarme nas sete séries ajustadas) e `taxa-sobe-por-regime.csv` (R-5).
+`conciliacao-pendencias.txt`. A terceira parte grava `saltos-marcados.csv` (alarme nas sete séries ajustadas) e
+`taxa-sobe-por-regime.csv` (R-5). Desde o pacote 16 (G3), a saída da cópia fixada do script de 22/10 (oráculo do R-6)
+não fica no git, porque lista saltos datados: o teste roda o oráculo na hora, sobre `dados/`; e a coluna `referencia`
+(retorno do BOVA11 entre "com" e "ex") saiu dos três CSV da conciliação. O teste RNF3 lê também os cabeçalhos de tabela
+dos `.txt` e `.md`. A *tag* `execucao-congelada-v1` segue com os dois.
 
 Do pacote 6: R-6 (maior salto sem evento −22,0%, PETR4; o "37%" do texto é a cisão da EQTL3, e o menor desdobramento
 é −66,6%, TOTS3), R-8 (semestres com maioria de baixa: quatro na janela de 2017, a mesma lista começando de 2016 a 2019, seis na de
@@ -258,7 +275,8 @@ python -m avaliacao --fase 2
 do `selecao.csv`, o da matriz de atributos ou o número de tentativas diferir da *tag*; (iii) só então monta o painel
 inteiro dos sete ativos, marca os saltos de cada ativo na própria série (RF05), lista os proventos tratados como
 dividendo sem conferência (`[eventos] tipos_listados`) e treina os quatro modelos nas 22 janelas, cada um com o valor
-escolhido, árvore e RF com as dez sementes mais o índice da janela; (iv) a linha de base do RF39. Grava `etapa-a.json`
+escolhido, árvore e RF com as dez sementes do manifesto em toda janela (G1, pacote 16; até a `-v1`, mais o índice
+da janela); (iv) a linha de base do RF39. Grava `etapa-a.json`
 (tentativas, escolhas, aquecimento, referências do ajuste, *tag*, *commit*), o `SHA256SUMS` da pasta e uma linha em
 `execucoes.tsv` com o comando `python -m avaliacao --fase 2  # etapa A`. Depois disso, nada mais muda no nível de cima
 da pasta.
@@ -283,12 +301,14 @@ origem. Testes: `test_pacote_9_fase_2_completa_registra_a_etapa_a_antes_da_etapa
 `test_pacote_9_medida_para_com_origem_adulterada_ou_sem_registro` (RF29, RNF1, história 6).
 
 **Regras da etapa B.** Em árvore e RF, cada número é calculado execução a execução e depois promediado (`[sementes]
-agregacao`). A execução é identificada pela coluna `semente_manifesto` das previsões (a semente do manifesto, sem o
-índice da janela): a semente do treino muda de janela para janela. A execução para se alguma janela não tiver as dez
-sementes do manifesto ou se alguma execução tiver linhas diferentes. O desvio-padrão de *d* entre sementes é o amostral
+agregacao`). A execução é identificada pela coluna `semente_manifesto` das previsões; desde o pacote 16 (G1) ela é
+igual à semente do treino em toda janela. A execução para se alguma janela não tiver as dez sementes do manifesto, se a
+semente do treino diferir da do manifesto ou se alguma execução tiver linhas diferentes. O desvio-padrão de *d* entre sementes é o amostral
 (`ddof=1`, Apêndice A). Tabela por ativo e AB por janela não param quando um recorte fica sem uma das classes: o valor
 sai NaN, com o motivo. A precisão sem nenhum "sobe" previsto sai NaN. A AUC é a estatística de Mann-Whitney com postos
-médios nos empates, feita com NumPy e pandas (a etapa B não importa o scikit-learn).
+médios nos empates, feita com NumPy e pandas. A etapa B roda sem o scikit-learn (G5, pacote 16): ele só é importado
+quando um modelo é construído ou treinado (`modelos._sklearn`), e o teste roda a etapa B num processo em que ele não
+pode ser importado.
 
 **Linha de base (RF39).** Cada ativo-dia recebe a taxa de "sobe" do ativo no treino da janela (mesma partição, purga e
 linhas elegíveis dos modelos). Dois cortes, ambos estritos, na coluna `parametro`: `limiar` (50%, o do manifesto) e
@@ -521,9 +541,17 @@ python -m avaliacao --comparar saidas/fase3-<a> saidas/fase3-<b>
 
 Confere cada pasta contra os próprios `SHA256SUMS` (da etapa A e de `medida/`): arquivo listado ausente ou com outro
 SHA-256 e arquivo fora das listas param (crítica do pacote 15, A2). Recusa a mesma pasta nos dois argumentos. Depois,
-compara as duas arquivo a arquivo e para se algum diferir além do que pode diferir: o relatório da etapa B (horários,
-duração e máquina) e, em `etapa-a.json`, só os campos `inicio`, `fim` e `maquina`. Não confere o registro (o
-`--congelar` confere) e não grava nada.
+compara as duas arquivo a arquivo e para se algum diferir além do que pode diferir: o relatório da etapa B, igual com
+as linhas voláteis mascaradas (horários, duração, segundos de execução, pico de memória, máquina e o nome da pasta,
+`congelada.VOLATEIS_RELATORIO`; G16, pacote 16), e, em `etapa-a.json`, só os campos `inicio`, `fim` e `maquina`. Não
+confere o registro (o `--congelar` confere) e não grava nada.
+
+**Pasta parcial (G7, pacote 16).** Cada etapa (Fase 1, seleção da Fase 2, etapa A e etapa B) grava em
+`saidas/<pasta>.parcial/` e só a renomeia para `saidas/<pasta>/` depois do `SHA256SUMS`; a linha em `execucoes.tsv` vem
+logo depois. Pasta sem o sufixo é etapa completa. A parcial é por etapa: na congelada, se a etapa B falhar, fica
+`fase3-…/` sem sufixo (etapa A completa e registrada) com `medida.parcial/` dentro, e `--fase 3 --medida` refaz a etapa
+B. Uma falha deixa a `.parcial` para quem a abrir. O *rename* negado pelo sistema (o Windows pode negá-lo logo depois de
+gravar) tenta de novo até cinco vezes (crítica do pacote 16, A4).
 
 **A *tag* (G4, decisão do autor de 08/11/2026), na ordem do ADR-0015** (o registro entra no *commit* antes da *tag*):
 

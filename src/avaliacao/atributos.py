@@ -18,6 +18,22 @@ def colunas(atributos: dict) -> list[str]:
     return [*medias, *atributos["macd_colunas"], "rsi"]
 
 
+def arredondar(tabela: pd.DataFrame, algarismos: int) -> pd.DataFrame:
+    """Cada valor como o decimal mais próximo com `algarismos` algarismos significativos, lido de volta como float.
+
+    Pacote 16 (V2 e G9, decisão do autor de 13/11/2026; `[atributos] algarismos_significativos`): a conta é
+    `float(format(x, ".{algarismos - 1}e"))`, que arredonda o valor binário exato (ao par no empate) e não depende de
+    escala, como pedem as razões (1e-3 a 1e-1) e o RSI (0 a 100). NaN e -0,0 ficam como estão. Tira do treino a
+    diferença de ordem 1e-14 que mudava a escolha do GB; um valor perto da metade da última casa ainda pode virar.
+    """
+    if type(algarismos) is not int or not 1 <= algarismos <= 17:
+        raise ValueError(f"algarismos significativos {algarismos!r}: inteiro de 1 a 17")
+    formato = f".{algarismos - 1}e"
+    valores = tabela.to_numpy(dtype=float)
+    feitos = np.array([float(format(x, formato)) for x in valores.ravel()], dtype=float).reshape(valores.shape)
+    return pd.DataFrame(feitos, index=tabela.index, columns=tabela.columns)
+
+
 def _media_simples(valores: np.ndarray, n: int) -> np.ndarray:
     """Média de cada janela de `n` valores terminada no dia; NaN antes da primeira janela completa.
 

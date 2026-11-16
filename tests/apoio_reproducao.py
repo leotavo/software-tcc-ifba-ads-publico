@@ -35,9 +35,16 @@ def somas(pasta: Path) -> dict[str, str]:
     return {nome: soma for soma, nome in (linha.split("  ", 1) for linha in linhas)}
 
 
-def etapa_b_em_outro_processo(origem: Path, saida: Path, registro: Path, ajustes: dict, hash_seed: int) -> None:
+# G5 (pacote 16): antes de qualquer import do pacote, `sklearn` fica impossível de importar no processo novo.
+SEM_SKLEARN = "import sys\nsys.modules['sklearn'] = None\n"
+
+
+def etapa_b_em_outro_processo(
+    origem: Path, saida: Path, registro: Path, ajustes: dict, hash_seed: int, sem_sklearn: bool = False
+) -> None:
     """`etapa_b_fase_2(..., fase=3)` num processo Python novo, com `PYTHONHASHSEED` = `hash_seed` e os campos do
-    manifesto trocados por `ajustes` ({seção: {campo: valor}}); a linha de registro vai para `registro`."""
+    manifesto trocados por `ajustes` ({seção: {campo: valor}}); a linha de registro vai para `registro`. Com
+    `sem_sklearn`, o processo não consegue importar o scikit-learn (G5, pacote 16)."""
     ambiente = {
         **os.environ,
         "PYTHONHASHSEED": str(hash_seed),
@@ -45,6 +52,7 @@ def etapa_b_em_outro_processo(origem: Path, saida: Path, registro: Path, ajustes
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONIOENCODING": "utf-8",
     }
-    argumentos = [sys.executable, "-B", "-c", ETAPA_B, str(origem), str(saida), str(registro), json.dumps(ajustes)]
+    codigo = (SEM_SKLEARN if sem_sklearn else "") + ETAPA_B
+    argumentos = [sys.executable, "-B", "-c", codigo, str(origem), str(saida), str(registro), json.dumps(ajustes)]
     feito = subprocess.run(argumentos, env=ambiente, capture_output=True, text=True, encoding="utf-8", check=False)
     assert feito.returncode == 0, feito.stderr[-2000:]

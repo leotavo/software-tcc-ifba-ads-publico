@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from avaliacao.intervalo import EMENDA, REGRA_EXECUTADA_RETIRADAS
+
 # Colunas da tabela da medida (RF16, `3-1-desenho.tex`). Intervalos, descarte e desfecho são da Fase 3 (pacotes 10
 # e 11) e saem vazios até lá; amplitude e DP de d entre sementes só existem para árvore e Random Forest (RF14) e saem
 # vazios nos outros modelos.
@@ -74,7 +76,7 @@ def relatorio(campos: dict) -> str:
         f"- Máquina: {campos['maquina']}",
         f"- Versões: {campos['versoes']}",
         f"- SHA-256 de `eventos.csv`: `{campos['eventos_sha256']}`",
-        f"- SHA-256 de `proventos_b3.csv`: `{campos['proventos_sha256']}`",
+        f"- SHA-256 de `{campos['proventos_arquivo']}`: `{campos['proventos_sha256']}`",
         "",
         "## Escolha da configuração (RF13, RF30)",
         "",
@@ -132,7 +134,7 @@ def relatorio_fase_2(campos: dict) -> str:
         f"- Máquina: {campos['maquina']}",
         f"- Versões: {campos['versoes']}",
         f"- SHA-256 de `eventos.csv`: `{campos['eventos_sha256']}`",
-        f"- SHA-256 de `proventos_b3.csv`: `{campos['proventos_sha256']}`",
+        f"- SHA-256 de `{campos['proventos_arquivo']}`: `{campos['proventos_sha256']}`",
         "",
         "## Escolha das configurações (RF13, RF24, RF30)",
         "",
@@ -260,6 +262,8 @@ def _secao_intervalos(campos: dict) -> list[str]:
         "no máximo 3 das 11 retiradas; a lista vazia só vem da extensão. A categoria de cada retirada vem do valor",
         "publicado, com as quatro categorias de `[estabilidade]` (a direção conta); `muda_categoria` compara com a do",
         "intervalo completo. A mudança só rebaixa o desfecho do passo 3; nos outros passos, a linha é leitura.",
+        f"**Regra executada das retiradas:** {REGRA_EXECUTADA_RETIRADAS}. O texto de `[estabilidade] emenda`",
+        f"(`{EMENDA}`) fica como a *tag* do manifesto o congelou (G13, decisão do autor de 13/11/2026).",
         "**Unidades de `retiradas.csv`:** `estimativa_d`, `inferior_d` e `superior_d` em fração, sem arredondar;",
         "`d_publicado`, `largura_pp` e `largura_completo_pp` em pontos percentuais com duas casas; a largura é a",
         "diferença dos limites publicados (não o arredondamento da diferença em fração); `largura_razao` é a largura",

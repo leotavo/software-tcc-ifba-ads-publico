@@ -54,10 +54,11 @@ def test_serie_ajustada_sem_salto_acima_do_alarme(valores, lren3_ajustada):
 @pytest.mark.rf("RF02")
 def test_valor_conhecido_no_desdobramento_de_2015(lren3_bruta, lren3_ajustada):
     # Razão ajustado / bruto em 22/09 sobre a mesma razão em 24/09: só os eventos de 23/09 ficam entre as duas datas,
-    # o JCP de 0,2333 sobre o fechamento "com" de 94,74 e o desdobramento de 1 para 5.
+    # o JCP de 0,2333 sobre o fechamento "com" de 94,74 e o desdobramento de 1 para 5. Desde o pacote 16 (G11), o JCP
+    # entra líquido, x 0,85: o valor esperado sai da regra, sem ler a saída (O1 do painel 94, decisão de 14/11/2026).
     razao = lren3_ajustada.set_index("data")["fechamento"] / lren3_bruta.set_index("data")["fechamento"]
     obtido = razao.loc[pd.Timestamp("2015-09-22")] / razao.loc[pd.Timestamp("2015-09-24")]
-    assert obtido == pytest.approx((1 - 0.2333 / 94.74) / 5, rel=1e-12)
+    assert obtido == pytest.approx((1 - 0.85 * 0.2333 / 94.74) / 5, rel=1e-12)
     assert lren3_ajustada["fechamento"].iloc[-1] == lren3_bruta["fechamento"].iloc[-1]
 
 

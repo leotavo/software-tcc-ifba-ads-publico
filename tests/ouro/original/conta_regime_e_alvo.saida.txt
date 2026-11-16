@@ -1,0 +1,75 @@
+
+[regime] de 20150101 a 20251231: 2729 dias com media valida; 834 em baixa (30.6%)
+[regime] sequencias de baixa: 54; com 60 pregoes ou mais: 4; maior: 154
+[regime] semestres: 22; maioria baixa: 6 ['2015H1', '2015H2', '2020H1', '2021H2', '2022H1', '2023H1']
+[regime] com 80% ou mais em baixa: 1 ['2015H2']; com 80% ou mais em alta: 11; mistos: 10
+  2015H1: 122 dias; baixa 55.7%; trocas 5
+  2015H2: 124 dias; baixa 94.4%; trocas 3
+  2016H1: 123 dias; baixa 33.3%; trocas 1
+  2016H2: 126 dias; baixa  0.0%; trocas 0
+  2017H1: 123 dias; baixa 15.4%; trocas 8
+  2017H2: 123 dias; baixa  2.4%; trocas 2
+  2018H1: 123 dias; baixa 19.5%; trocas 1
+  2018H2: 122 dias; baixa 44.3%; trocas 7
+  2019H1: 122 dias; baixa  0.0%; trocas 0
+  2019H2: 126 dias; baixa  0.0%; trocas 0
+  2020H1: 123 dias; baixa 67.5%; trocas 5
+  2020H2: 126 dias; baixa 16.7%; trocas 9
+  2021H1: 122 dias; baixa  0.0%; trocas 0
+  2021H2: 125 dias; baixa 71.2%; trocas 5
+  2022H1: 124 dias; baixa 74.2%; trocas 6
+  2022H2: 126 dias; baixa 42.1%; trocas 15
+  2023H1: 124 dias; baixa 55.6%; trocas 19
+  2023H2: 124 dias; baixa  0.0%; trocas 0
+  2024H1: 124 dias; baixa 18.5%; trocas 1
+  2024H2: 127 dias; baixa 22.8%; trocas 11
+  2025H1: 122 dias; baixa 40.2%; trocas 7
+  2025H2: 128 dias; baixa  0.0%; trocas 0
+
+[regime] de 20160101 a 20251231: 2483 dias com media valida; 649 em baixa (26.1%)
+[regime] sequencias de baixa: 50; com 60 pregoes ou mais: 2; maior: 123
+[regime] semestres: 20; maioria baixa: 4 ['2020H1', '2021H2', '2022H1', '2023H1']
+[regime] com 80% ou mais em baixa: 0 []; com 80% ou mais em alta: 11; mistos: 9
+  2016H1: 123 dias; baixa 33.3%; trocas 1
+  2016H2: 126 dias; baixa  0.0%; trocas 0
+  2017H1: 123 dias; baixa 15.4%; trocas 8
+  2017H2: 123 dias; baixa  2.4%; trocas 2
+  2018H1: 123 dias; baixa 19.5%; trocas 1
+  2018H2: 122 dias; baixa 44.3%; trocas 7
+  2019H1: 122 dias; baixa  0.0%; trocas 0
+  2019H2: 126 dias; baixa  0.0%; trocas 0
+  2020H1: 123 dias; baixa 67.5%; trocas 5
+  2020H2: 126 dias; baixa 16.7%; trocas 9
+  2021H1: 122 dias; baixa  0.0%; trocas 0
+  2021H2: 125 dias; baixa 71.2%; trocas 5
+  2022H1: 124 dias; baixa 74.2%; trocas 6
+  2022H2: 126 dias; baixa 42.1%; trocas 15
+  2023H1: 124 dias; baixa 55.6%; trocas 19
+  2023H2: 124 dias; baixa  0.0%; trocas 0
+  2024H1: 124 dias; baixa 18.5%; trocas 1
+  2024H2: 127 dias; baixa 22.8%; trocas 11
+  2025H1: 122 dias; baixa 40.2%; trocas 7
+  2025H2: 128 dias; baixa  0.0%; trocas 0
+
+[regime] de 20170101 a 20251231: 2234 dias com media valida; 608 em baixa (27.2%)
+[regime] sequencias de baixa: 49; com 60 pregoes ou mais: 2; maior: 123
+[regime] semestres: 18; maioria baixa: 4 ['2020H1', '2021H2', '2022H1', '2023H1']
+[regime] com 80% ou mais em baixa: 0 []; com 80% ou mais em alta: 10; mistos: 8
+  2017H1: 123 dias; baixa 15.4%; trocas 8
+  2017H2: 123 dias; baixa  2.4%; trocas 2
+  2018H1: 123 dias; baixa 19.5%; trocas 1
+  2018H2: 122 dias; baixa 44.3%; trocas 7
+  2019H1: 122 dias; baixa  0.0%; trocas 0
+  2019H2: 126 dias; baixa  0.0%; trocas 0
+  2020H1: 123 dias; baixa 67.5%; trocas 5
+  2020H2: 126 dias; baixa 16.7%; trocas 9
+  2021H1: 122 dias; baixa  0.0%; trocas 0
+  2021H2: 125 dias; baixa 71.2%; trocas 5
+  2022H1: 124 dias; baixa 74.2%; trocas 6
+  2022H2: 126 dias; baixa 42.1%; trocas 15
+  2023H1: 124 dias; baixa 55.6%; trocas 19
+  2023H2: 124 dias; baixa  0.0%; trocas 0
+  2024H1: 124 dias; baixa 18.5%; trocas 1
+  2024H2: 127 dias; baixa 22.8%; trocas 11
+  2025H1: 122 dias; baixa 40.2%; trocas 7
+  2025H2: 128 dias; baixa  0.0%; trocas 0

@@ -17,7 +17,8 @@ PASTA = Path(__file__).parent
 SHA256_ORIGINAL = {
     "conta_regime_e_alvo.py": "fecfdffba0a224bb20e93c31511e10f5f07343b2d983da6c580ed79e283f2f69",
     "conta_saltos.py": "7cd1335bc47bfddb27943c44efd5172974e25cc3aaccd6851e5e6902feb363ed",
-    "conta_regime_e_alvo.saida.txt": "4ff5fcf02602f539ce0e1f4e3ace580957cd241d2d821e989e093322442291be",
+    # recorte às linhas 9-83 da saída de 28/09 (crítica do pacote 16, A3; ORIGEM.md)
+    "conta_regime_e_alvo.saida.txt": "c3dfc96b0cb0e396f7e352cb0b605fe7796623b37c01ee63ebafa5438f9eff41",
 }
 
 

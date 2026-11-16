@@ -8,6 +8,10 @@
 # os usa, e não num commit anterior (crítica do 6a, A4); a tag manifesto-v2 vem antes de qualquer execução.
 # ADR-0015 (08/11/2026): a tag passa a manifesto-v3, que prova as seleções da Fase 1 e dos quatro modelos (Fase 2);
 # nenhum outro valor mudou.
+# Pacote 16 da execucao-congelada-v2 (14/11/2026; decisões do autor de 13/11, ADR-0013 §6e e plano §13 do repositório
+# do texto): mudam `[sementes] por_janela` (G1), `[eventos] jcp` (G11) e os dados do portal (V4, coleta nova); entram
+# `[atributos] algarismos_significativos` (V2, G9) e `[eventos] jcp_fator` e `jcp_fonte`. A tag passa a manifesto-v4 no
+# pacote 20 (ADR-0016), antes de qualquer execução; até lá `[estudo] tag` fica como está.
 
 [estudo]
 objetivo = "descritivo"
@@ -44,6 +48,7 @@ rsi_media = "simples" # média simples das altas e das baixas de 14 diferenças 
 rsi_formula = "100 - 100 / (1 + RS)" # Araujo, eq. 2.4, imprime "+"; a escala de 0 a 100 da p. 26 exige "-"
 rsi_sem_baixa = 100.0
 rsi_sem_movimento = 50.0 # sem alta e sem baixa na janela: escolha deste trabalho
+algarismos_significativos = 12 # V2 e G9 (13/11/2026): cada atributo vira o decimal mais próximo com 12 algarismos significativos (float(format(x, ".11e"))), uma vez, na matriz única dos quatro modelos, antes do treino
 
 [estado]
 media_pregoes = 200
@@ -90,7 +95,7 @@ modelos = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] # árvore e random forest; estimativa =
 aplica_a = ["arvore", "random_forest"]
 fases = ["validacao", "teste", "replicas"]
 agregacao = "media das AB por semente" # não é a razão das somas; ADR-0013, §6e
-por_janela = "semente do manifesto + indice da janela de teste; na validacao, a semente do manifesto sem indice" # índice a partir de 0 (03/11/2026, pacote 3)
+por_janela = "as sementes do manifesto em toda janela, de validacao e de teste, sem somar o indice da janela" # G1 (13/11/2026); até a -v1: semente + índice da janela de teste
 
 [medida]
 metrica = "acuracia balanceada por tipo de dia, na matriz de confusao conjunta"
@@ -150,8 +155,10 @@ limite_salto_alarme = 0.30 # só alarme; desdobramentos, grupamentos e bonifica�
 fator_provento = "1 - valor / fechamento com" # condicionado ao T-fator do pacote 1 (ADR-0013, §6e)
 soma_por_data = "com" # proventos da mesma data "com" e da mesma classe somam antes do fator
 classe_provento = "ON se o codigo termina em 3; PN se em 4"
-jcp = "bruto"
-fonte_primaria = "coleta de 10/10/2026 no portal de empresas listadas da B3 (dados/proventos_b3.csv)"
+jcp = "liquido" # G11 (13/11/2026): valor do JCP no portal x jcp_fator; até a -v1, "bruto"
+jcp_fator = 0.85 # 1 - IRRF de 15% sobre o JCP
+jcp_fonte = "Lei 9.249/1995, art. 9, par. 2: imposto de renda retido na fonte de 15% sobre o JCP pago ou creditado, aliquota de todo o periodo 2010-2025"
+fonte_primaria = "coleta de 14/11/2026 no portal de empresas listadas da B3 (dados/proventos_b3-2026-11-14.csv)" # V4; até a -v1, a de 10/10/2026
 capital = "eventos.csv" # desdobramentos, grupamentos e bonificações, com fonte; no git (03/11/2026, pacote 2)
 tolerancia_razao = 0.03 # razão abertura "ex" / fechamento "com" contra o fator do evento (03/11/2026, pacote 2)
 # Pacote 6a (07/11/2026, ADR-0014 do repositório do texto): campos acrescentados; nenhum valor acima mudou.
@@ -205,8 +212,10 @@ pytest = "8.4.2"
 pasta = "dados" # fora do git (direitos e tamanho); só nome e SHA-256 aqui
 cotahist = "COTAHIST_A{ano}.ZIP" # arquivo anual da B3, um TXT dentro, de ano_inicio a ano_fim
 codificacao = "latin-1"
-proventos = "proventos_b3.csv" # coleta de 10/10/2026 no portal da B3; mesmo SHA-256 do manifesto da coleta
-portal_eventos = "eventos_portal_b3.csv" # stockDividends do portal da B3, coleta de 07/11/2026 (pacote 6a)
+proventos = "proventos_b3-2026-11-14.csv" # coleta de 14/11/2026 no portal da B3 (V4), reconstruída na ordem das listas de coleta/ (crítica do pacote 16, A2, alternativa C): as mesmas 1.215 linhas da de 10/10, com os bytes dela; como veio, SHA-256 08b09bd5...
+portal_eventos = "eventos_portal_b3-2026-11-14.csv" # stockDividends do portal da B3, coleta de 14/11/2026 (V4); mesmos bytes da de 07/11
+# Os arquivos da -v1 (proventos_b3.csv de 10/10 e eventos_portal_b3.csv de 07/11) ficam em dados/ com os bytes de antes;
+# os SHA-256 deles estão na tag manifesto-v3.
 
 [dados.sha256]
 "COTAHIST_A2010.ZIP" = "65637311ced65ba54a617ab9cc2543974fdd4ed0ce416a5235e01b2f1aae66f5"
@@ -225,5 +234,5 @@ portal_eventos = "eventos_portal_b3.csv" # stockDividends do portal da B3, colet
 "COTAHIST_A2023.ZIP" = "ad1603788d78aaa1de806498572277f1d9443f88ae116452751b5800cb23523e"
 "COTAHIST_A2024.ZIP" = "96a003d10fab0fa2ace0c64cdc2b892b4c111adf9da8e538aa0b28437bd2a172"
 "COTAHIST_A2025.ZIP" = "6cc0ad851c8f605ca30418acac48be81f1767f6ed05b4f563772d06ae448047d"
-"proventos_b3.csv" = "5f0c9152dab893de8644e57e53962ceb8d7fd79032b5cd6425b33ed40ece8b95"
-"eventos_portal_b3.csv" = "a99c035d54d69de49c1b182a31b96dea6004542ee7f3babaaacf9d35727073a2"
+"proventos_b3-2026-11-14.csv" = "5f0c9152dab893de8644e57e53962ceb8d7fd79032b5cd6425b33ed40ece8b95"
+"eventos_portal_b3-2026-11-14.csv" = "a99c035d54d69de49c1b182a31b96dea6004542ee7f3babaaacf9d35727073a2"

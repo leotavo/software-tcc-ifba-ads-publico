@@ -131,7 +131,9 @@ def test_t8_preco_de_2015_em_diante_nao_muda_a_arvore(valores, ensaio, completo)
     strict=True,
     reason="pacote 8, medido: com o painel ajustado até 2025, os atributos de antes de 2015 mudam até 7,9e-13 (RSI) "
     "pelo ajuste retroativo, e o GB muda 1.148 de 9.561 previsões das validações (AB até 0,006). A seleção usa o "
-    "painel cortado antes do ajuste; decisão do autor pendente",
+    "painel cortado antes do ajuste. Pacote 16 (V2, G9), medido em 16/11/2026: sem arredondamento, 996 previsões "
+    "mudam (JCP líquido); com 12 algarismos, 686 de 53.697 células ainda cruzam a fronteira do arredondamento (até "
+    "1e-13) e o GB muda 97 previsões, com a mesma escolha nos dois painéis (ADR-0013, §6e)",
 )
 def test_t8_preco_de_2015_em_diante_nao_muda_o_gb(valores, ensaio, completo):
     _t8(valores, ensaio, completo, "hist_gradient_boosting")

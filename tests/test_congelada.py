@@ -81,7 +81,35 @@ def _etapa_a(**trocas) -> bytes:
     return (json.dumps({**dados, **trocas}, ensure_ascii=False, indent=2) + "\n").encode()
 
 
-def _arquivos(etapa_a: bytes | None = None, relatorio: bytes = b"# relatorio 1\n", extra: dict | None = None):
+# Relatório no formato do da Fase 3 (`saidas.py`), com as linhas que mudam de uma execução para outra (G16).
+RELATORIO = """# Relatório da execução — fase 3
+
+- *Commit*: `abc1234 (etapa B); abc1234 (etapa A, em `saidas/fase3-20261110T024939-abc1234`)`
+- Início: 2026-11-10T02:49:39-03:00 (etapa A); 2026-11-10T02:58:51-03:00 (etapa B); fim: 2026-11-10T03:09:38-03:00; \
+duração: 0:10:46 (etapa B)
+- Máquina: M1; Windows-11-10.0.26200-SP0; AMD64 Family 23
+- Versões: python=3.14.4;numpy=2.4.4
+67.8 s; pico de memória rastreado 81.8 MiB; lotes de 10000 réplicas.
+**Resultado: passou.** Execução: 3.3 s. Os limites, em fração e sem
+sobre a do completo, duas casas, ao par. Execução: 530.6 s para as 11 retiradas.
+`intervalos-blocos-20.csv`. Execução: 24.5 s.
+logistica  equivalencia dentro da margem  0.5432
+"""
+OUTRA_EXECUCAO = (
+    RELATORIO.replace("20261110T024939", "20261110T030952")
+    .replace("02:49:39", "03:09:52")
+    .replace("02:58:51", "03:18:17")
+    .replace("03:09:38", "03:30:09")
+    .replace("0:10:46", "1 day, 0:11:51")
+    .replace("M1; Windows", "M2; Linux")
+    .replace("67.8 s; pico de memória rastreado 81.8", "88.7 s; pico de memória rastreado 82.0")
+    .replace("Execução: 3.3 s", "Execução: 7.7 s")
+    .replace("530.6 s", "545.6 s")
+    .replace("24.5 s", "140.4 s")
+)
+
+
+def _arquivos(etapa_a: bytes | None = None, relatorio: bytes = RELATORIO.encode(), extra: dict | None = None):
     previsoes = _csv(CABECALHO, LINHA, LINHA.replace("ABEV3", "LREN3"))
     a = {
         "etapa-a.json": etapa_a or _etapa_a(),
@@ -105,13 +133,50 @@ def _arquivos(etapa_a: bytes | None = None, relatorio: bytes = b"# relatorio 1\n
 @pytest.mark.rf("RNF1")
 def test_comparar_aceita_so_o_relatorio_e_os_horarios_de_etapa_a_json(tmp_path):
     a = _execucao(tmp_path, "a", *_arquivos())
-    b = _execucao(tmp_path, "b", *_arquivos(_etapa_a(inicio="2026-11-10T02:00:00-03:00", maquina="m2"), b"# rel 2\n"))
+    outra = _etapa_a(inicio="2026-11-10T02:00:00-03:00", maquina="m2")
+    b = _execucao(tmp_path, "b", *_arquivos(outra, OUTRA_EXECUCAO.encode()))
     tabela = congelada.comparar(a, b).set_index("arquivo")
     assert tabela.loc["medida/relatorio-execucao.md", "aceito"] == "sim"
     assert tabela.loc["medida/relatorio-execucao.md", "igual"] == "nao"
     assert tabela.loc["etapa-a.json", ["igual", "aceito"]].tolist() == ["nao", "sim"]
     assert (tabela.drop(["medida/relatorio-execucao.md", "etapa-a.json"])["igual"] == "sim").all()
     congelada.conferir_comparacao(tabela.reset_index())  # não para
+
+
+@pytest.mark.rf("RNF1")
+def test_g16_relatorio_sem_volateis_mascara_so_horarios_tempos_maquina_e_pasta():
+    # Pacote 16 (G16, decisão do autor de 13/11/2026): o `--comparar` compara o relatório com as linhas voláteis
+    # mascaradas, em vez de aceitar qualquer diferença nele.
+    assert RELATORIO != OUTRA_EXECUCAO
+    assert congelada.relatorio_sem_volateis(RELATORIO) == congelada.relatorio_sem_volateis(OUTRA_EXECUCAO)
+    mascarado = congelada.relatorio_sem_volateis(RELATORIO)
+    for fica in ("abc1234 (etapa B)", "python=3.14.4", "lotes de 10000 réplicas", "11 retiradas", "0.5432"):
+        assert fica in mascarado, fica
+    for sai in ("02:49:39", "0:10:46", "M1;", "67.8", "81.8", "3.3 s", "530.6", "24.5", "T024939"):
+        assert sai not in mascarado, sai
+
+
+@pytest.mark.rf("RNF1")
+@pytest.mark.parametrize(
+    "trocado",
+    [
+        ("0.5432", "0.5433"),  # um número fora das linhas voláteis
+        ("equivalencia dentro da margem", "inconclusivo frente a margem"),
+        ("abc1234 (etapa B)", "def5678 (etapa B)"),
+        ("python=3.14.4", "python=3.14.5"),
+        ("lotes de 10000", "lotes de 1000"),
+        ("Resultado: passou", "Resultado: falhou"),
+        ("(etapa A); 2026", "(etapa X); 2026"),  # A5 (C10): a linha dos horários só mascara os horários
+    ],
+    ids=["numero", "desfecho", "commit", "versao", "lote", "t9", "linha-dos-horarios"],
+)
+def test_g16_comparar_recusa_relatorio_que_difere_fora_das_linhas_volateis(tmp_path, trocado):
+    a = _execucao(tmp_path, "a", *_arquivos())
+    b = _execucao(tmp_path, "b", *_arquivos(relatorio=OUTRA_EXECUCAO.replace(*trocado).encode()))
+    tabela = congelada.comparar(a, b)
+    assert tabela.loc[tabela["aceito"] == "nao", "arquivo"].tolist() == ["medida/relatorio-execucao.md"]
+    with pytest.raises(RuntimeError, match="relatorio-execucao"):
+        congelada.conferir_comparacao(tabela)
 
 
 @pytest.mark.rf("RNF1")
@@ -191,7 +256,8 @@ def test_conferir_arquivos_pega_adulterado_ausente_e_fora_da_lista(tmp_path):
 @pytest.mark.rf("RNF3", "RNF1", "RF29")
 def test_conteudo_da_tag_leva_previsoes_sem_rotulo_e_o_relatorio_sem_saltos_nem_proventos(tmp_path):
     a = _execucao(tmp_path, "a", *_arquivos())
-    b = _execucao(tmp_path, "b", *_arquivos(_etapa_a(inicio="2026-11-10T02:00:00-03:00"), b"# outro\n"))
+    outra = _etapa_a(inicio="2026-11-10T02:00:00-03:00")
+    b = _execucao(tmp_path, "b", *_arquivos(outra, OUTRA_EXECUCAO.encode()))  # G16: só as linhas voláteis mudam
     destino = tmp_path / "congelada"
     mensagem = _tag(a, b, destino)
     nomes = {p.relative_to(destino).as_posix() for p in destino.rglob("*") if p.is_file()}
@@ -227,7 +293,7 @@ def test_conteudo_da_tag_leva_previsoes_sem_rotulo_e_o_relatorio_sem_saltos_nem_
     assert campos["previsoes-teste.csv.sha256"] == _sha((a / "previsoes-teste.csv").read_bytes())
     assert campos["previsoes-teste.csv.sem_rotulo_sha256"] == _sha(esperado)
     assert campos["previsoes-teste.csv.linhas"] == "2"
-    assert "medida/relatorio-execucao.md (relatório" in campos["comparacao"]
+    assert "medida/relatorio-execucao.md (igual sem as linhas voláteis)" in campos["comparacao"]
     assert "etapa-a.json (igual sem inicio, fim, maquina)" in campos["comparacao"]
     assert (destino / "mensagem-tag.txt").read_text("utf-8") == mensagem
     somas = (destino / "SHA256SUMS").read_text("utf-8")
@@ -278,7 +344,7 @@ def test_conteudo_da_tag_para_sem_deixar_nada_se_a_comparacao_falhou_ou_um_arqui
 @pytest.mark.rf("RNF3")
 def test_conteudo_da_tag_grava_em_pasta_vazia_e_limpa_a_sobra_de_tentativa_interrompida(tmp_path):
     a = _execucao(tmp_path, "a", *_arquivos())
-    b = _execucao(tmp_path, "b", *_arquivos(relatorio=b"# outro\n"))
+    b = _execucao(tmp_path, "b", *_arquivos(relatorio=OUTRA_EXECUCAO.encode()))
     destino = tmp_path / "congelada"
     destino.mkdir()
     (tmp_path / "congelada.gravando").mkdir()
@@ -286,3 +352,10 @@ def test_conteudo_da_tag_grava_em_pasta_vazia_e_limpa_a_sobra_de_tentativa_inter
     _tag(a, b, destino)
     assert (destino / "mensagem-tag.txt").is_file() and not (destino / "lixo.gz").exists()
     assert not (tmp_path / "congelada.gravando").exists()
+
+
+@pytest.mark.rf("RNF1")
+def test_pacote_16_tag_da_execucao_congelada_e_a_v2():
+    # Decisões de 13/11/2026 (ADR-0013 §6e): mudança no código da execução ou no manifesto pede a -v2; a -v1 fica
+    # na tag dela.
+    assert congelada.TAG_CONGELADA == "execucao-congelada-v2"

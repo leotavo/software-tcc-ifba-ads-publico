@@ -9,7 +9,7 @@ import re
 
 import pandas as pd
 import pytest
-from gerar_ouro import PASTA, saltos_dos_sete, series_ajustadas, taxas_por_regime
+from gerar_ouro import PASTA, saida_do_conta_saltos, saltos_dos_sete, series_ajustadas, taxas_por_regime
 
 from avaliacao.eventos import MOTIVO_NAO_REMOVE, MOTIVO_SEM_EVENTO, ajustar, fatores, ler_proventos, saltos_marcados
 
@@ -66,11 +66,13 @@ def test_r6_maior_salto_sem_evento_e_menores_saltos_de_evento(saltos_brutos, val
 
 
 @pytest.mark.rf("RF05")
-def test_r6_produto_confere_com_a_saida_do_script_de_22_10(saltos_brutos):
+def test_r6_produto_confere_com_a_saida_do_script_de_22_10(saltos_brutos, valores):
     # Tabela da saída, linha inteira: "| ATIVO | dias | >5% ... >40% | maior salto | menor salto |", com as contagens
     # por limite (|salto| > limite) e os extremos em porcentagem com uma casa; depois, a lista de |salto| >= 15%.
     # Crítica do resto do pacote 6, B5: as contagens >30% e >40% sustentam o limite do alarme.
-    texto = (PASTA / "conta_saltos.saida.txt").read_text("utf-8")
+    # G3 (pacote 16): a saída do oráculo não fica mais no git (saltos datados); roda aqui, sobre os mesmos `dados/`.
+    assert not (PASTA / "conta_saltos.saida.txt").exists()
+    texto = saida_do_conta_saltos(valores)
     (cabecalho,) = [linha for linha in texto.splitlines() if linha.startswith("| Ativo |")]
     limites = [int(c.strip()[1:-1]) / 100 for c in cabecalho.strip("|").split("|")[2:-2]]
     assert limites == [0.05, 0.08, 0.10, 0.12, 0.15, 0.20, 0.30, 0.40]
@@ -205,12 +207,14 @@ def test_r5_conta_de_28_09_refeita_sobre_o_leitor_do_produto(taxas):
 
 @pytest.mark.rf("RF06")
 def test_r5_recontagem_na_serie_ajustada_muda_a_faixa_dos_dias_de_baixa(taxas):
-    # Condição para a 3.3 (grupo 2): com proventos e eventos, a faixa de baixa vai de 40-60% para 41-62% (ABEV3 40,65%;
-    # PETR4 61,51%); a de alta fica em 31-51%. O texto cita a série sem ajuste e diz isso; a recontagem é do autor.
+    # Condição para a 3.3 (grupo 2): com proventos e eventos, a faixa de baixa vai de 40-60% para 41-61% (ABEV3 40,65%;
+    # PETR4 61,39%); a de alta fica em 31-51%. O texto cita a série sem ajuste e diz isso; a recontagem é do autor.
+    # Pacote 16 (G11, JCP líquido): até a -v1 era 41-62% (PETR4 61,51%). A faixa e `taxa-sobe-por-regime.csv`
+    # (regenerado em 14/11/2026, só ele) são saída observada da -v2, registrada como tal (O1 do painel 94).
     ajustada = taxas[taxas["serie"] == "ajustada_produto"].set_index("ativo")
     assert (ajustada["dias_alta"] == 1890).all() and (ajustada["dias_baixa"] == 834).all()
     assert (round(100 * ajustada["taxa_alta"].min()), round(100 * ajustada["taxa_alta"].max())) == (31, 51)
-    assert (round(100 * ajustada["taxa_baixa"].min()), round(100 * ajustada["taxa_baixa"].max())) == (41, 62)
+    assert (round(100 * ajustada["taxa_baixa"].min()), round(100 * ajustada["taxa_baixa"].max())) == (41, 61)
     # BOVA11, sem evento: rótulo do produto contra a conta da cópia, nos dois tipos de dia (B5).
     bruta_bova = taxas.set_index(["serie", "ativo"]).loc[("bruta_28_09", "BOVA11")]
     for coluna in ["taxa_alta", "taxa_baixa"]:

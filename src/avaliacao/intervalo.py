@@ -55,6 +55,10 @@ NIVEL_RETIRADAS = "o mesmo dos 12 intervalos"
 SEMENTE_RETIRADAS = "a do intervalo, reiniciada a cada retirada"
 RETIRADA_SEM_CLASSE = "ignorada e listada"
 EMENDA = "datas do ano retiradas; blocos sorteados na serie colada"  # texto de M-4, lido como na docstring (A1)
+# A regra que o código executa, numa frase, para o relatório (G13, decisão do autor de 13/11/2026, pacote 16).
+REGRA_EXECUTADA_RETIRADAS = (
+    "datas do ano retiradas; blocos dentro de cada segmento da série colada, sem cruzar a emenda"
+)
 VALIDA, IGNORADA = "valida", "ignorada"
 SEM_LIMITES = "fora do texto: intervalo sem limites (todas as réplicas descartadas), com as duas classes sem o ano"
 

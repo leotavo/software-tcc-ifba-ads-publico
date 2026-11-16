@@ -29,6 +29,8 @@ CISOES = {"EQTL3": {"data_com": "06/01/2015", "fator": 0.591, "base": "EQTL3 ex 
 REGRAS = {
     "tipos_provento": ["DIVIDENDO", "JRS CAP PROPRIO", "RENDIMENTO", "REST CAP DIN"],
     "tipos_listados": ["RENDIMENTO", "REST CAP DIN"],
+    "jcp": "liquido",  # G11 (pacote 16)
+    "jcp_fator": 0.85,
     "repetidos_somam": [],
     "repetidos_unicos": [],
     "emissoras_portal": ["ABEV", "EQTL", "ITSA", "LREN", "PETR", "TOTS"],
@@ -120,8 +122,9 @@ DATAS_LITERAIS = pd.Series(pd.to_datetime(["2015-01-05", "2015-01-06", "2015-01-
 
 @pytest.mark.rf("RF02")
 def test_soma_por_classe_no_caso_da_petr4_em_11_08_2022(tmp_path):
-    # Três linhas da PN na mesma data "com" (coleta de 10/10): 2,938861 + 3,366001 + 0,427141 = 6,732003;
-    # sobre o fechamento "com" de 36,25, o fator é 1 - 18,57%.
+    # Três linhas da PN na mesma data "com" (coleta de 10/10): 2,938861 + 3,366001 + 0,427141 = 6,732003 com o JCP
+    # bruto; sobre o fechamento "com" de 36,25, o fator é 1 - 18,57%. Com o JCP líquido (G11, pacote 16), o JCP entra
+    # como 0,427141 x 0,85, e a soma é 6,30486185.
     proventos = proventos_de(
         tmp_path,
         'PETR4,PN,"2,938861",1,11/08/2022,DIVIDENDO,28/07/2022',
@@ -129,8 +132,42 @@ def test_soma_por_classe_no_caso_da_petr4_em_11_08_2022(tmp_path):
         'PETR4,PN,"0,427141",1,11/08/2022,JRS CAP PROPRIO,28/07/2022',
         'PETR4,ON,"9,000000",1,11/08/2022,DIVIDENDO,28/07/2022',
     )
-    assert proventos["valor"].tolist() == pytest.approx([6.732003], abs=1e-12)
+    assert proventos["valor"].tolist() == pytest.approx([2.938861 + 3.366001 + 0.427141 * 0.85], abs=1e-12)
+    bruto = proventos_de(
+        tmp_path,
+        'PETR4,PN,"2,938861",1,11/08/2022,DIVIDENDO,28/07/2022',
+        'PETR4,PN,"3,366001",1,11/08/2022,DIVIDENDO,28/07/2022',
+        'PETR4,PN,"0,427141",1,11/08/2022,JRS CAP PROPRIO,28/07/2022',
+        regras={**REGRAS, "jcp": "bruto"},
+    )
+    assert bruto["valor"].tolist() == pytest.approx([6.732003], abs=1e-12)
     assert round(100 * 6.732003 / 36.25, 2) == 18.57
+
+
+@pytest.mark.rf("RF02")
+def test_g11_jcp_liquido_multiplica_so_o_jcp_antes_da_soma_por_data(tmp_path):
+    # Pacote 16 (G11, decisão do autor de 13/11/2026): `[eventos] jcp = "liquido"` multiplica o valor do JCP do portal
+    # por `jcp_fator` (0,85: IRRF de 15%); dividendo, rendimento e restituição de capital ficam como vêm. O fator vale
+    # por linha, antes da soma por data "com" e antes da divisão por lote de mil ações.
+    linhas = [
+        'PETR4,PN,"1,00",1,05/01/2015,JRS CAP PROPRIO,01/01/2015',
+        'PETR4,PN,"1,00",1,05/01/2015,DIVIDENDO,01/01/2015',
+        'PETR4,PN,"2000,00",1000,07/01/2015,JRS CAP PROPRIO,01/01/2015',
+        'PETR4,PN,"1,00",1,09/01/2015,RENDIMENTO,01/01/2015',
+        'PETR4,PN,"1,00",1,12/01/2015,REST CAP DIN,01/01/2015',
+    ]
+    liquido = proventos_de(tmp_path, *linhas)
+    assert liquido["valor"].tolist() == pytest.approx([1.85, 1.70, 1.0, 1.0], abs=1e-12)
+    bruto = proventos_de(tmp_path, *linhas, regras={**REGRAS, "jcp": "bruto"})
+    assert bruto["valor"].tolist() == pytest.approx([2.0, 2.0, 1.0, 1.0], abs=1e-12)
+    with pytest.raises(ValueError, match="jcp"):
+        proventos_de(tmp_path, *linhas, regras={**REGRAS, "jcp": "liquido 15%"})
+    for fator in (0.0, 1.0, 1.15, -0.85, "0,85"):
+        with pytest.raises(ValueError, match="jcp_fator"):
+            proventos_de(tmp_path, *linhas, regras={**REGRAS, "jcp_fator": fator})
+    sem_fator = {k: v for k, v in REGRAS.items() if k != "jcp_fator"}
+    with pytest.raises(ValueError, match="jcp_fator"):
+        proventos_de(tmp_path, *linhas, regras=sem_fator)
 
 
 @pytest.mark.rf("RF02")
@@ -173,7 +210,7 @@ def test_mesmo_valor_com_outro_tipo_nao_e_repetido(tmp_path):
         'PETR4,PN,"0,55",1,25/04/2024,DIVIDENDO,25/04/2024',
         'PETR4,PN,"0,55",1,25/04/2024,JRS CAP PROPRIO,25/04/2024',
     )
-    assert not proventos["repetido_pendente"].any() and proventos["valor"].tolist() == pytest.approx([1.10])
+    assert not proventos["repetido_pendente"].any() and proventos["valor"].tolist() == pytest.approx([0.55 * 1.85])
 
 
 @pytest.mark.rf("RF02")

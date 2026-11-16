@@ -19,7 +19,7 @@ import pandas as pd
 
 from avaliacao import manifesto
 from avaliacao.alvo import fim_do_rotulo, rotular
-from avaliacao.atributos import calcular, colunas
+from avaliacao.atributos import arredondar, calcular, colunas
 from avaliacao.dados import conferir, ler_zips
 from avaliacao.estado import estado_do_dia
 from avaliacao.eventos import (
@@ -95,7 +95,8 @@ def _serie_ajustada(bruto: pd.DataFrame, ativo: str, valores: dict) -> pd.DataFr
 
 
 def montar_painel(valores: dict, ate: pd.Timestamp | None = None, ativos: list[str] | None = None) -> pd.DataFrame:
-    """Painel dos `ativos` (a LREN3, se nenhum): preços ajustados, fim do rótulo, rótulo, atributos e os três estados.
+    """Painel dos `ativos` (a LREN3, se nenhum): preços ajustados, fim do rótulo, rótulo, atributos (arredondados a
+    `[atributos] algarismos_significativos`, pacote 16) e os três estados.
 
     Com os sete códigos de `[ativos] codigos`, é o painel conjunto da Fase 2 (pacote 7): as séries ficam empilhadas na
     ordem pedida, e rótulo, atributos e aquecimento são calculados na série de cada ativo, contando os pregões dele (a
@@ -130,7 +131,11 @@ def montar_painel(valores: dict, ate: pd.Timestamp | None = None, ativos: list[s
     alvo = valores["alvo"]
     painel["fim_rotulo"] = fim_do_rotulo(painel, alvo["horizonte_pregoes"])
     painel["rotulo"] = rotular(painel, alvo["horizonte_pregoes"], alvo["alta_minima"], alvo["tolerancia"])
-    painel = painel.join(calcular(painel, valores["atributos"]))
+    # V2 e G9 (pacote 16): a matriz única dos quatro modelos sai arredondada aqui, uma vez, antes de qualquer treino.
+    atributos = valores["atributos"]
+    matriz, nomes = calcular(painel, atributos), colunas(atributos)
+    matriz[nomes] = arredondar(matriz[nomes], atributos["algarismos_significativos"])  # `aquecimento` fica booleano
+    painel = painel.join(matriz)
     for nome in colunas_estado(valores):
         painel[nome] = painel["data"].map(estado_do_dia(ref, int(nome.split("_")[1])))
     return painel
@@ -209,10 +214,10 @@ def prever_corte_modelo(
 
     A partição corta por data e purga, com o limite de rótulo que `limite_do_corte` tira do corte e do manifesto;
     `linhas_elegiveis` decide o que entra, no treino (dentro de `treinar_janela`) e na avaliação (aqui). Árvore e RF
-    treinam uma vez por semente (`sementes_do_corte`, com `indice_janela` nas janelas de teste) e cada linha avaliada
-    sai uma vez por semente, com a coluna `semente` (a usada no treino) e `semente_manifesto` (a do manifesto, sem o
-    índice da janela: é ela que identifica a execução entre as janelas; crítica do pacote 9, A1); nos outros dois, as
-    duas ficam vazias (RF11, RF14). As linhas que
+    treinam uma vez por semente (`sementes_do_corte`) e cada linha avaliada sai uma vez por semente, com a coluna
+    `semente` (a usada no treino) e `semente_manifesto` (a do manifesto, que identifica a execução entre as janelas;
+    crítica do pacote 9, A1). Desde o pacote 16 (G1) as duas são iguais em toda janela; `indice_janela` só nomeia a
+    janela de teste. Nos outros dois modelos, as duas ficam vazias (RF11, RF14). As linhas que
     entram no *fit* e na avaliação não dependem da semente. Com `contagem`, acrescenta a ela uma linha por ativo do
     painel: linhas no *fit*, linhas avaliadas e aquecimento fora (RF12; crítica do pacote 7, A3).
     """
@@ -243,9 +248,7 @@ def prever_corte_modelo(
                 {
                     **base,
                     "semente": pd.array([semente] * len(linhas), dtype="Int64"),
-                    "semente_manifesto": pd.array(
-                        [None if semente is None else semente - (indice_janela or 0)] * len(linhas), dtype="Int64"
-                    ),
+                    "semente_manifesto": pd.array([semente] * len(linhas), dtype="Int64"),  # G1: igual à do treino
                     "rotulo": linhas["rotulo"].astype(int),
                     **{nome: linhas[nome] for nome in colunas_estado(valores)},
                     "escore": escore,
@@ -398,25 +401,38 @@ def estabilidade_da_escolha(
 ) -> pd.DataFrame:
     """Escolha de um modelo sob perturbações relativas de `escala` nos atributos (crítica do pacote 8, A1).
 
-    Na perturbação k (1 a `perturbacoes`), cada atributo é multiplicado por 1 + `escala` x u, com u uniforme em [-1, 1]
-    de `numpy.random.default_rng(k)`; a perturbação 0 é o painel sem mudança. Uma linha por perturbação, com a AB média
-    de cada valor da grade e o valor escolhido pela regra do RF13. Só modelo sem semente: a medida é do GB.
+    Na perturbação k (1 a `perturbacoes`), cada atributo **sem arredondamento**, recalculado dos preços do painel, é
+    multiplicado por 1 + `escala` x u, com u uniforme em [-1, 1] de `numpy.random.default_rng(k)`, e só então
+    arredondado a `[atributos] algarismos_significativos`, como em `montar_painel` (crítica do pacote 16, A1, decisão do
+    autor de 14/11/2026): perturbar a matriz já arredondada mediria zero por construção. A perturbação 0 é o painel
+    recebido; para se a matriz dele não for a dos preços arredondada. Uma linha por perturbação, com a AB média de cada
+    valor da grade, o valor escolhido pela regra do RF13, as células que o arredondamento deixou mudar e as previsões
+    que mudaram contra a perturbação 0. Só modelo sem semente: a medida é do GB.
     """
     if modelo in valores["sementes"]["aplica_a"]:
         raise ValueError(f"{modelo} sorteia; a medida de estabilidade é para modelo sem semente")
     atributos = colunas(valores["atributos"])
+    algarismos = valores["atributos"]["algarismos_significativos"]
+    crus = calcular(painel[COLUNAS_AJUSTADAS], valores["atributos"])[atributos]
+    matriz = painel[atributos].to_numpy(dtype=float)
+    if not np.array_equal(arredondar(crus, algarismos).to_numpy(), matriz, equal_nan=True):
+        raise ValueError("a matriz de atributos do painel não é a dos preços arredondada (`montar_painel`)")
     teste_inicio = pd.Timestamp(f"{valores['periodos']['teste_inicio']}-01-01")
     grade = valores["grade"][modelo][parametro_da_grade(valores["grade"][modelo])]
-    linhas = []
+    linhas, previsao_0 = [], None
     for k in range(perturbacoes + 1):
         alterado = painel.copy()
         if k:
             ruido = np.random.default_rng(k).uniform(-1, 1, size=(len(painel), len(atributos)))
-            alterado[atributos] = painel[atributos].to_numpy() * (1 + escala * ruido)
+            alterado[atributos] = arredondar(crus * (1 + escala * ruido), algarismos).to_numpy()
         previsoes = validacoes_dos_modelos(alterado, valores, [modelo])[0]
+        previsao = previsoes["previsao"].to_numpy()
+        previsao_0 = previsao if previsao_0 is None else previsao_0
         medias = ab_das_validacoes(previsoes, "valor", teste_inicio, valores["periodos"]["validacao"])
+        mudam = (alterado[atributos].to_numpy(dtype=float) != matriz) & ~np.isnan(matriz)
         linha = {"modelo": modelo, "perturbacao": k, "escala": escala if k else 0.0}
         linha |= {f"ab_{valor}": ab for valor, ab in zip(medias["valor"], medias["ab"], strict=True)}
+        linha |= {"celulas_mudam": int(mudam.sum()), "previsoes_mudam": int((previsao != previsao_0).sum())}
         linhas.append(linha | {"escolhida": escolher(medias, "valor", grade)})
     return pd.DataFrame(linhas)
 
@@ -427,7 +443,7 @@ def previsoes_de_teste_do_modelo(
     """Previsões de um modelo nas 22 janelas de teste, com o valor escolhido nas validações (`J00` a `J21`).
 
     Cada janela treina de novo, com todo o passado purgado (treino crescente), e a mesma configuração; árvore e RF
-    usam as sementes do manifesto mais o índice da janela (`[sementes] por_janela`).
+    usam as sementes do manifesto em toda janela (`[sementes] por_janela`, G1).
     """
     periodos = valores["periodos"]
     cortes = janelas_de_teste(periodos["teste_inicio"], periodos["ano_fim"], periodos["janela_meses"])
