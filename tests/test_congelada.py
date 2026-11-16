@@ -19,6 +19,8 @@ CABECALHO = (
 LINHA = "2015-01-02,2015-01-09,e,p,ABEV3,J00,logistica,C,0.01,,,1,baixa,baixa,alta,0.49485227009435606,0"
 LINHA_SEM = "2015-01-02,2015-01-09,e,p,ABEV3,J00,logistica,C,0.01,,,baixa,baixa,alta,0.49485227009435606,0"
 
+ALGARISMOS = 12  # [dados] fatores_algarismos_significativos (crítica do pacote 18, A1)
+
 
 def _csv(*linhas: str) -> bytes:
     return ("\n".join(linhas) + "\n").encode("utf-8")
@@ -221,7 +223,7 @@ def _campos(pasta):
 
 
 def _tag(a, b, destino, arquivos_b=ARQUIVOS_B):
-    return congelada.conteudo_da_tag(a, b, destino, congelada.comparar(a, b), arquivos_b, _campos(a))
+    return congelada.conteudo_da_tag(a, b, destino, congelada.comparar(a, b), arquivos_b, _campos(a), ALGARISMOS)
 
 
 @pytest.mark.rf("RNF1")
@@ -260,6 +262,8 @@ def test_conteudo_da_tag_leva_previsoes_sem_rotulo_e_o_relatorio_sem_saltos_nem_
     b = _execucao(tmp_path, "b", *_arquivos(outra, OUTRA_EXECUCAO.encode()))  # G16: só as linhas voláteis mudam
     destino = tmp_path / "congelada"
     mensagem = _tag(a, b, destino)
+    forma = congelada.listados_arredondados((a / "proventos-listados.csv").read_bytes(), ALGARISMOS)
+    assert f"proventos-listados.csv.arredondado_sha256 = {_sha(forma)}\n" in mensagem  # crítica do pacote 18, A1
     nomes = {p.relative_to(destino).as_posix() for p in destino.rglob("*") if p.is_file()}
     assert nomes == {
         "previsoes-teste.csv.gz",
@@ -336,7 +340,7 @@ def test_conteudo_da_tag_para_sem_deixar_nada_se_a_comparacao_falhou_ou_um_arqui
         original = alvo.read_bytes()
         alvo.write_bytes(conteudo)  # depois do SHA256SUMS
         with pytest.raises(RuntimeError, match=nome):
-            congelada.conteudo_da_tag(pasta, b, destino, tabela, ARQUIVOS_B, _campos(pasta))
+            congelada.conteudo_da_tag(pasta, b, destino, tabela, ARQUIVOS_B, _campos(pasta), ALGARISMOS)
         assert not destino.exists() and not (tmp_path / "congelada.gravando").exists()  # crítica do pacote 15, A9
         alvo.write_bytes(original)
 

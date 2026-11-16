@@ -1529,3 +1529,132 @@ def test_a5_relatorio_da_fase_1_cita_o_arquivo_de_proventos_do_manifesto(espioes
     texto = relatorio.read_text("utf-8")
     assert f"SHA-256 de `{comando.manifesto.carregar()['dados']['proventos']}`" in texto
     assert "proventos_b3.csv" not in texto
+
+
+def _tag_gravada(congelada_registrada, fase_2_registrada, monkeypatch, tmp_path):
+    """Duas congeladas sintéticas e o `--congelar`: a pasta da *tag* em `tmp_path / "tag"` (pacote 18)."""
+    _, registros, primeira = congelada_registrada
+    _, todos, _ = fase_2_registrada
+    antes = len(todos)
+    _, segunda = _congelada(fase_2_registrada, monkeypatch, "congelada-2")
+    _registro_renomeado(todos[antes:], todos[antes]["saida"].split("/")[-2], "congelada-2")
+    destino, guardas = _congelar_com_espioes(monkeypatch, tmp_path)
+    comando.main(["--congelar", str(primeira), str(segunda)])
+    linhas = [x.split(",") for x in (primeira / "previsoes-teste.csv").read_text("utf-8").splitlines()[1:]]
+    linhas += [x.split(",") for x in (primeira / "previsoes-linha-de-base.csv").read_text("utf-8").splitlines()[1:]]
+    cabecalho = (primeira / "previsoes-teste.csv").read_text("utf-8").splitlines()[0].split(",")
+    a, d, r = (cabecalho.index(c) for c in ("ativo", "data", "rotulo"))
+    painel = pd.DataFrame({(x[a], x[d]): int(x[r]) for x in linhas}.items(), columns=["chave", "rotulo"])
+    painel = pd.DataFrame(
+        {
+            "ativo": [k[0] for k in painel["chave"]],
+            "data": pd.to_datetime([k[1] for k in painel["chave"]]),
+            "rotulo": painel["rotulo"].astype(float),
+        }
+    )
+    aceitos = []
+
+    def montar(valores, ativos=None, ate=None, aceitar_coleta=False):
+        aceitos.append(aceitar_coleta)
+        return painel
+
+    monkeypatch.setattr(comando, "montar_painel", montar)
+    lidos = dict(comando.manifesto.carregar()["dados"]["sha256"])  # os SHA-256 que `_coleta_lida` lê em `dados/`
+    monkeypatch.setattr(comando.manifesto, "sha256", lambda caminho: lidos[caminho.name])
+    return destino, primeira, guardas, painel, len(todos), aceitos, lidos
+
+
+@pytest.mark.rf("RNF1", "RNF3", "RF29", "RF16", "RF17")
+def test_pacote_18_historia_6_recoloca_o_rotulo_refaz_a_etapa_b_e_bate_com_a_tag(
+    congelada_registrada, fase_2_registrada, monkeypatch, tmp_path, capsys
+):
+    tag = _tag_gravada(congelada_registrada, fase_2_registrada, monkeypatch, tmp_path)
+    destino, primeira, guardas, _, linhas, aceitos, _ = tag
+    _, todos, saida_fase_2 = fase_2_registrada
+    comando.main(["--historia-6", str(destino)])
+    (pasta,) = saida_fase_2.parent.glob("historia6-2*")
+    assert len(todos) == linhas  # nenhuma linha nova em execucoes.tsv
+    assert guardas[-1] == ("codigo", "abc1234")  # o código de HEAD é o do commit da execução
+    assert aceitos == [True]  # A2-A: só a história 6 aceita a coleta pela tabela de fatores
+    comparacao = pd.read_csv(pasta / "comparacao-com-a-tag.csv")
+    assert (comparacao["aceito"] == "sim").all()
+    assert comparacao.loc[comparacao["igual"] == "nao", "arquivo"].tolist() == ["relatorio-execucao.md"]
+    for nome in ("previsoes-teste.csv", "previsoes-linha-de-base.csv", "saltos-marcados.csv", "selecao.csv"):
+        assert (pasta / "etapa-a" / nome).read_bytes() == (primeira / nome).read_bytes()
+    tex = (pasta / "medida" / "tabela-medida.tex").read_bytes()
+    assert tex == (destino / "medida" / "tabela-medida.tex").read_bytes()
+    relatorio = (pasta / "medida" / "relatorio-execucao.md").read_text("utf-8")
+    assert "python -m avaliacao --historia-6" in relatorio
+    assert "commit em uso abc1234" in capsys.readouterr().out
+
+
+@pytest.mark.rf("RNF1", "RNF3")
+def test_pacote_18_historia_6_para_com_rotulo_diferente_tag_adulterada_ou_outro_codigo(
+    congelada_registrada, fase_2_registrada, monkeypatch, tmp_path
+):
+    destino, _, _, painel, _, _, _ = _tag_gravada(congelada_registrada, fase_2_registrada, monkeypatch, tmp_path)
+    _, _, saida_fase_2 = fase_2_registrada
+    trocado = painel.copy()
+    trocado.loc[0, "rotulo"] = 1 - trocado.loc[0, "rotulo"]
+    monkeypatch.setattr(comando, "montar_painel", lambda valores, ativos=None, ate=None, aceitar_coleta=False: trocado)
+    with pytest.raises(RuntimeError, match=r"previsoes-teste.csv.*diferem do SHA256SUMS registrado da etapa A"):
+        comando.main(["--historia-6", str(destino)])
+    assert not list(saida_fase_2.parent.glob("historia6-2*/medida"))  # a etapa B não rodou
+    monkeypatch.setattr(comando, "montar_painel", lambda valores, ativos=None, ate=None, aceitar_coleta=False: painel)
+    monkeypatch.setattr(comando, "codigo_da_execucao", lambda commit: "9" * 40)
+    with pytest.raises(RuntimeError, match="a mensagem da tag cita o commit"):
+        comando.main(["--historia-6", str(destino)])
+    selecao = destino / "selecao.csv"
+    selecao.write_bytes(selecao.read_bytes() + b"\n")
+    with pytest.raises(RuntimeError, match="selecao.csv ausente ou diferente do SHA256SUMS da tag"):
+        comando.main(["--historia-6", str(destino)])
+
+
+def _listados(valor, tipos="RENDIMENTO"):
+    return lambda painel, valores: pd.DataFrame(
+        {"ativo": ["PETR4"], "data_com": ["2016-03-01"], "tipos": [tipos], "valor": [valor]}
+    )
+
+
+@pytest.mark.rf("RF28", "RNF1")
+def test_pacote_18_historia_6_confere_os_listados_pela_forma_arredondada_e_grava_a_coleta_lida(
+    congelada_registrada, fase_2_registrada, monkeypatch, tmp_path
+):
+    """Crítica do pacote 18, A1 (X de J2): a soma em outra ordem muda o último bit do valor; a história 6 segue."""
+    import numpy as np
+
+    destino, _, _, _, _, _, lidos = _tag_gravada(congelada_registrada, fase_2_registrada, monkeypatch, tmp_path)
+    _, _, saida_fase_2 = fase_2_registrada
+    mensagem = (destino / "mensagem-tag.txt").read_text("utf-8")
+    assert "proventos-listados.csv.arredondado_sha256 = " in mensagem
+    proventos = comando.manifesto.carregar()["dados"]["proventos"]
+    lidos[proventos] = "0" * 64  # a coleta com outros bytes, aceita pela tabela (montar_painel trocado aqui)
+    monkeypatch.setattr(comando, "proventos_listados", _listados(np.nextafter(0.1, 1.0)))
+    comando.main(["--historia-6", str(destino)])
+    (pasta,) = saida_fase_2.parent.glob("historia6-2*")
+    lida = (pasta / "coleta-lida.txt").read_text("utf-8")
+    assert f"{proventos}: SHA-256 {'0' * 64}; tabela de fatores" in lida
+    assert "o arquivo de eventos do portal não é conferido" in lida and "pela forma arredondada" in lida
+    assert (pd.read_csv(pasta / "comparacao-com-a-tag.csv")["aceito"] == "sim").all()
+
+
+@pytest.mark.rf("RF28", "RNF1")
+def test_pacote_18_historia_6_para_com_tipo_listado_trocado_e_sem_o_campo_confere_pelos_bytes(
+    congelada_registrada, fase_2_registrada, monkeypatch, tmp_path
+):
+    import numpy as np
+
+    destino, _, _, _, _, _, _ = _tag_gravada(congelada_registrada, fase_2_registrada, monkeypatch, tmp_path)
+    monkeypatch.setattr(comando, "proventos_listados", _listados(0.1, "REST CAP DIN"))
+    with pytest.raises(RuntimeError, match=r"proventos-listados.csv \(forma arredondada\)"):
+        comando.main(["--historia-6", str(destino)])
+    _, _, saida_fase_2 = fase_2_registrada
+    for parcial in saida_fase_2.parent.glob("historia6-*.parcial"):  # a próxima pode cair no mesmo segundo
+        parcial.rename(parcial.with_name("anterior-" + parcial.name))
+    mensagem = destino / "mensagem-tag.txt"  # uma tag sem o campo, como a -v1: os seis pelos bytes
+    linhas = [x for x in mensagem.read_text("utf-8").splitlines(keepends=True) if "arredondado_sha256" not in x]
+    mensagem.write_text("".join(linhas), "utf-8", newline="\n")
+    (destino / "SHA256SUMS").write_text(comando.sha256_dos_arquivos(destino), "utf-8", newline="\n")
+    monkeypatch.setattr(comando, "proventos_listados", _listados(np.nextafter(0.1, 1.0)))
+    with pytest.raises(RuntimeError, match=r"\['proventos-listados.csv'\] diferem do SHA256SUMS"):
+        comando.main(["--historia-6", str(destino)])

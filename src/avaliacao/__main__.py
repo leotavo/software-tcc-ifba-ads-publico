@@ -31,13 +31,21 @@ Fase 3 antes de qualquer cálculo, a etapa A (registrada) e a etapa B da Fase 3 
 linha em `execucoes.tsv`; a Fase 3 grava também as duas tabelas do texto em LaTeX (RF16, RF17). `--comparar A B`
 confere duas execuções congeladas pelos `SHA256SUMS` (só o relatório pode diferir; `congelada.py`), e `--congelar A B`
 grava em `congelada/` o conteúdo da *tag* (previsões sem rótulo, G4) e a mensagem dela.
+
+Pacote 18 (G4, alternativa C, e V3; decisões do autor de 13/11/2026): a reprodução por terceiro. `--baixar` traz os
+ZIPs do COTAHIST e confere cada um pelo SHA-256 do manifesto; `--coletar` roda a coleta do portal (os *scripts* de
+`coleta/`) e grava em `dados/` os dois arquivos, pelos bytes do manifesto ou, se o portal mudou uma linha, pela tabela
+de fatores versionada; `--fatores` confere a coleta em `dados/` contra essa tabela; `--historia-6` recoloca o rótulo nas
+previsões da *tag* com os dados da B3 e refaz só a etapa B, sem treinar e sem registro, comparando com a *tag*.
 """
 
 import argparse
 import csv
+import gzip
 import hashlib
 import json
 import platform
+import shutil
 import time
 import tracemalloc
 from datetime import datetime
@@ -45,7 +53,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from avaliacao import centragem, congelada, desfecho, intervalo, manifesto, sensibilidade
+from avaliacao import centragem, congelada, desfecho, fatores, intervalo, manifesto, obtencao, sensibilidade
+from avaliacao.dados import conferir, ler_zips
 from avaliacao.execucao import (
     ATIVO,
     MODELO,
@@ -523,7 +532,8 @@ def etapa_b_fase_2(
     comando: str,
     fase: int = 2,
     tag_execucao: str = "",
-) -> None:
+    registrar_etapa: bool = True,
+) -> Path:
     """Etapa B da Fase 2 a partir das previsões gravadas e conferidas: tabelas sem intervalo, verificações e relatório.
 
     Com `fase=3` (pacote 10), acrescenta os intervalos.
@@ -534,7 +544,8 @@ def etapa_b_fase_2(
     `execucoes.tsv`. Na Fase 3, também `intervalos.csv`, `replicas.csv`, `retiradas.csv`, `desfechos.csv`, `t9.csv` e
     `intervalos-blocos-<n>.csv`, as colunas de intervalo, descarte e desfecho da tabela preenchidas e as linhas do
     RF25 e do RF26 no fim de `verificacoes.csv`; a saída da Fase 2 não muda. Pacote 15: na Fase 3, as duas tabelas
-    em LaTeX, que citam `tag_execucao` quando a etapa B é a da execução congelada.
+    em LaTeX, que citam `tag_execucao` quando a etapa B é a da execução congelada. Pacote 18: com
+    `registrar_etapa=False` (a história 6), nenhuma linha vai para `execucoes.tsv`. Devolve a pasta gravada.
     """
     inicio = datetime.now().astimezone()
     resumo = json.loads((origem / "etapa-a.json").read_text("utf-8"))
@@ -649,7 +660,8 @@ def etapa_b_fase_2(
     (saida / "relatorio-execucao.md").write_text(texto, "utf-8", newline="\n")
     (saida / "SHA256SUMS").write_text(sha256_dos_arquivos(saida), "utf-8", newline="\n")
     saida = _concluir(saida)
-    _registrar(inicio, commit, comando, saida, resumo["aquecimento"], len(teste) + len(base), refs)
+    if registrar_etapa:
+        _registrar(inicio, commit, comando, saida, resumo["aquecimento"], len(teste) + len(base), refs)
     desfechos_ = dict(zip(tabela["modelo"], tabela["desfecho"], strict=True))
     for modelo, medida in medidas.items():
         fim_linha = f"; {desfechos_[modelo]}" if fase == 3 else ""
@@ -661,6 +673,7 @@ def etapa_b_fase_2(
         print(f"T9 ({extras['t9_rotulo']}): {extras['t9_resultado']}")
         print(extras["sensibilidade_saida"])
     print(f"em {_relativo(saida)}")
+    return saida
 
 
 def _listados_sem_valor(listados: pd.DataFrame) -> str:
@@ -913,7 +926,8 @@ def congelar(pasta: Path, repetida: Path) -> None:
         **referencia,
     }
     arquivos_b = congelada.arquivos_da_etapa_b(manifesto.carregar()["intervalo"]["blocos_sensibilidade"])
-    congelada.conteudo_da_tag(pasta, repetida, PASTA_DA_TAG, tabela, arquivos_b, campos)
+    algarismos = manifesto.carregar()["dados"]["fatores_algarismos_significativos"]
+    congelada.conteudo_da_tag(pasta, repetida, PASTA_DA_TAG, tabela, arquivos_b, campos, algarismos)
     nome = congelada.TAG_CONGELADA
     destino = _relativo(PASTA_DA_TAG)
     print(f"previsões iguais às de {referencia['previsoes_comparadas_com']}: {referencia['previsoes_iguais'] or '--'}")
@@ -979,6 +993,159 @@ def selecao_da_fase_2() -> None:
     print(f"{tentativas} tentativas; escolhas: {escolhas}; GB sob perturbação de 1e-14: {vitorias}; em {pasta.name}")
 
 
+COMANDO_HISTORIA_6 = "python -m avaliacao --historia-6"
+COLETA_PADRAO = Path("<padrao>")  # `--coletar` sem PASTA: dados/recoleta-<hoje>
+OPCOES_AVULSAS = ("comparar", "congelar", "baixar", "coletar", "fatores", "historia-6")
+REFEITOS_DA_ETAPA_A = ("previsoes-teste.csv", "previsoes-linha-de-base.csv")  # o rótulo volta nestas duas
+COPIADOS_DA_TAG = ("etapa-a.json", "selecao.csv")  # escolha e resumo da etapa A, como a tag os leva
+
+
+def baixar() -> None:
+    """`--baixar` (pacote 18): os ZIPs do COTAHIST que faltam em `dados/`, cada um conferido pelo SHA-256 do
+    manifesto."""
+    obtencao.baixar_zips(manifesto.carregar())
+
+
+def coletar(saida: Path | None, consultar: bool = True) -> None:
+    """`--coletar [PASTA]` (pacote 18): a coleta do portal dentro do software e os dois arquivos em `dados/`."""
+    valores = manifesto.carregar()
+    if saida is None:
+        saida = manifesto.pasta_dados(valores) / f"recoleta-{datetime.now():%Y-%m-%d}"
+    for nome, como in obtencao.coletar_portal(valores, Path(saida).resolve(), consultar).items():
+        print(f"{nome}: {como}")
+
+
+def conferir_fatores() -> pd.DataFrame:
+    """`--fatores` (pacote 18): a tabela de fatores da coleta em `dados/` contra a versionada (V3). Para se diferir;
+    não grava nada. Os ZIPs têm de conferir pelo SHA-256; os arquivos do portal, não (é o que esta conferência faz)."""
+    valores = manifesto.carregar()
+    diferentes = manifesto.conferir_dados(valores, aceitar=fatores.arquivos_do_portal(valores))
+    codigos = fatores.ativos_ajustados(valores)
+    dados = valores["dados"]
+    bruto = ler_zips(manifesto.arquivos_cotahist(valores), codigos, valores["ativos"]["mercado"], dados["codificacao"])
+    conferir(bruto)
+    obtida = fatores.conferir_coleta(bruto, codigos, valores)
+    como = f"com outros bytes: {diferentes}" if diferentes else "com os bytes do manifesto"
+    if diferentes:
+        print(fatores.aviso(diferentes))
+    print(f"{len(obtida)} fatores iguais aos de {dados['fatores']}; coleta do portal {como}")
+    return obtida
+
+
+def _rotulos_do_painel(painel: pd.DataFrame) -> dict[tuple[str, str], int]:
+    """{(ativo, data): rótulo} das linhas do painel que têm rótulo."""
+    linhas = painel.dropna(subset=["rotulo"])
+    chaves = zip(linhas["ativo"], linhas["data"].dt.strftime("%Y-%m-%d"), strict=True)
+    return dict(zip(chaves, linhas["rotulo"].astype(int), strict=True))
+
+
+def _coleta_lida(valores: dict, pela_forma: bool) -> str:
+    """O rastro da coleta que a história 6 leu (crítica do pacote 18, A1, X de J2): o SHA-256 de cada arquivo do
+    portal em `dados/`, se entrou pelos bytes do manifesto ou pela tabela de fatores, e como `proventos-listados.csv`
+    foi conferido. Vai na raiz da pasta da história 6, fora de `medida/`."""
+    pasta, linhas, outros = manifesto.pasta_dados(valores), [], []
+    for nome in fatores.arquivos_do_portal(valores):
+        lido = manifesto.sha256(pasta / nome)
+        igual = lido == valores["dados"]["sha256"][nome]
+        outros += [] if igual else [nome]
+        linhas.append(f"{nome}: SHA-256 {lido}; {'bytes do manifesto' if igual else 'tabela de fatores'}")
+    if outros:
+        linhas.append(fatores.aviso(outros))
+    forma = "forma arredondada (SHA-256 da mensagem da tag)" if pela_forma else "bytes (SHA256SUMS-etapa-a)"
+    linhas.append(
+        f"{congelada.LISTADOS}: conferido pela {forma}"
+        if pela_forma
+        else f"{congelada.LISTADOS}: conferido pelos {forma}; a tag não tem {congelada.CAMPO_LISTADOS}"
+    )
+    return "\n".join(linhas) + "\n"
+
+
+def historia_6(pasta_tag: Path) -> Path:
+    """`--historia-6 [PASTA]` (história 6; G4, alternativa C; pacote 18): reconfere a *tag* da execução congelada com
+    os dados da B3, sem treinar.
+
+    Guardas, antes de qualquer cálculo: *commit* limpo, *tag* do manifesto (RNF7), as da Fase 3, a pasta da *tag*
+    conferida pelo `SHA256SUMS` dela e o código de HEAD igual ao do *commit* da execução (`codigo_da_execucao`), que tem
+    de ser o da mensagem. Depois: o painel dos sete ativos (os dados conferidos pelo manifesto ou, só aqui, pela tabela
+    de fatores; A2-A); o rótulo recolocado nas previsões de teste e da linha de base; o alarme de saltos e os proventos
+    listados refeitos; os seis arquivos que a etapa B lê conferidos contra o `SHA256SUMS` registrado da etapa A (as
+    previsões com rótulo têm de dar o SHA-256 do original); a etapa B da Fase 3, sem linha em `execucoes.tsv`; e a
+    comparação com a etapa B da *tag* (só o relatório difere, nos horários, na máquina e na procedência). Grava em
+    `saidas/historia6-<início>-<commit>/` (`etapa-a/`, `medida/` e `comparacao-com-a-tag.csv`); para se algum passo não
+    conferir.
+    """
+    commit = commit_limpo()
+    conferir_tag_do_manifesto(TAG_MANIFESTO)
+    valores = manifesto.carregar()
+    _conferencias_da_fase_3(valores)
+    pasta_tag = Path(pasta_tag).resolve()
+    congelada.conferir_pasta_da_tag(pasta_tag)
+    mensagem = congelada.ler_mensagem((pasta_tag / congelada.MENSAGEM).read_text("utf-8"))
+    resumo = json.loads((pasta_tag / congelada.ETAPA_A_JSON).read_text("utf-8"))
+    completo = codigo_da_execucao(resumo["commit"])  # a etapa B refeita roda o código da execução
+    if mensagem.get("commit") != completo:
+        raise RuntimeError(f"a mensagem da tag cita o commit {mensagem.get('commit')}; etapa-a.json, {completo}")
+    somas_a = congelada.ler_somas(pasta_tag / congelada.SOMAS_ETAPA_A)
+
+    inicio = datetime.now().astimezone()
+    parcial = _pasta_parcial(SAIDAS / f"historia6-{inicio:%Y%m%dT%H%M%S}-{commit}")
+    origem = parcial / "etapa-a"
+    origem.mkdir()
+    # A2-A (16/11/2026): só aqui a coleta do portal com outros bytes passa pela tabela de fatores; a execução, não.
+    painel = montar_painel(valores, ativos=valores["ativos"]["codigos"], aceitar_coleta=True)
+    rotulos = _rotulos_do_painel(painel)
+    for nome in REFEITOS_DA_ETAPA_A:
+        sem = gzip.decompress((pasta_tag / f"{nome}.gz").read_bytes())
+        if hashlib.sha256(sem).hexdigest() != mensagem[f"{nome}.sem_rotulo_sha256"]:
+            raise RuntimeError(f"{nome}.gz: o conteúdo sem rótulo difere do SHA-256 registrado na mensagem da tag")
+        (origem / nome).write_bytes(congelada.com_rotulo(sem, rotulos))
+    saltos = marcar_saltos(painel, valores)
+    saltos.to_csv(origem / "saltos-marcados.csv", index=False, lineterminator="\n", date_format="%Y-%m-%d")
+    proventos_listados(painel, valores).to_csv(origem / "proventos-listados.csv", index=False, lineterminator="\n")
+    for nome in COPIADOS_DA_TAG:
+        shutil.copyfile(pasta_tag / nome, origem / nome)
+    # Crítica do pacote 18, A1 (X de J2): com o campo na mensagem (tag -v2 em diante), proventos-listados.csv se confere
+    # pela forma arredondada; os outros cinco, e todos numa tag sem o campo (a -v1), pelos bytes da etapa A registrada.
+    pelos_bytes = [
+        n for n in LIDOS_PELA_ETAPA_B if not (n == congelada.LISTADOS and congelada.CAMPO_LISTADOS in mensagem)
+    ]
+    diferem = [n for n in pelos_bytes if hashlib.sha256((origem / n).read_bytes()).hexdigest() != somas_a[n]]
+    algarismos = valores["dados"]["fatores_algarismos_significativos"]
+    if congelada.CAMPO_LISTADOS in mensagem:
+        forma = congelada.listados_arredondados((origem / congelada.LISTADOS).read_bytes(), algarismos)
+        if hashlib.sha256(forma).hexdigest() != mensagem[congelada.CAMPO_LISTADOS]:
+            diferem.append(f"{congelada.LISTADOS} (forma arredondada)")
+    lida = _coleta_lida(valores, congelada.CAMPO_LISTADOS in mensagem)
+    (parcial / "coleta-lida.txt").write_text(lida, "utf-8", newline="\n")
+    if diferem:
+        raise RuntimeError(
+            f"com os dados deste computador, {diferem} diferem do SHA256SUMS registrado da etapa A da tag; "
+            f"a etapa B não roda (pasta parcial em {_relativo(parcial)})"
+        )
+    (origem / "SHA256SUMS").write_text(sha256_dos_arquivos(origem), "utf-8", newline="\n")
+
+    medida = etapa_b_fase_2(
+        origem,
+        parcial / "medida",
+        valores,
+        resumo["commit"],  # o mesmo código (conferido acima): as tabelas citam o commit da execução, como na tag
+        COMANDO_HISTORIA_6,
+        fase=3,
+        tag_execucao=congelada.TAG_CONGELADA,
+        registrar_etapa=False,
+    )
+    arquivos_b = congelada.arquivos_da_etapa_b(valores["intervalo"]["blocos_sensibilidade"])
+    tabela = congelada.comparar_com_a_tag(medida, pasta_tag, arquivos_b)
+    tabela.to_csv(parcial / "comparacao-com-a-tag.csv", index=False, lineterminator="\n")
+    pasta = _concluir(parcial)
+    print(tabela.to_string(index=False))
+    print(f"commit em uso {commit}; código igual ao do commit da execução {completo}; em {_relativo(pasta)}")
+    if (tabela["aceito"] != "sim").any():
+        erradas = tabela.loc[tabela["aceito"] != "sim", "arquivo"].tolist()
+        raise RuntimeError(f"a etapa B refeita difere da tag em {erradas}")
+    return pasta
+
+
 def main(argumentos: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m avaliacao", description="Avaliação do TCC (comando único).")
     parser.add_argument(
@@ -1004,18 +1171,57 @@ def main(argumentos: list[str] | None = None) -> None:
         metavar="PASTA",
         help="grava em congelada/ o conteúdo da tag da execução congelada e da repetição (pacote 15)",
     )
+    parser.add_argument("--baixar", action="store_true", help="baixa os ZIPs do COTAHIST que faltam em dados/")
+    parser.add_argument(
+        "--coletar",
+        nargs="?",
+        const=COLETA_PADRAO,
+        type=Path,
+        metavar="PASTA",
+        help="coleta o portal da B3 em PASTA (padrão: dados/recoleta-<hoje>) e grava os dois arquivos em dados/",
+    )
+    parser.add_argument(
+        "--sem-rede", action="store_true", help="com --coletar: sem consultar o portal, a partir de PASTA"
+    )
+    parser.add_argument("--fatores", action="store_true", help="confere a coleta em dados/ pela tabela de fatores (V3)")
+    parser.add_argument(
+        "--historia-6",
+        nargs="?",
+        const=PASTA_DA_TAG,
+        type=Path,
+        metavar="PASTA",
+        help="recoloca o rótulo nas previsões da tag (padrão: congelada/) e refaz só a etapa B (história 6)",
+    )
     lidos = parser.parse_args(argumentos)
-    avulsos = [opcao for opcao in ("comparar", "congelar") if getattr(lidos, opcao) is not None]
+    if lidos.sem_rede and lidos.coletar is None:
+        parser.error("--sem-rede só vale com --coletar")
+    marcados = {
+        "comparar": lidos.comparar is not None,
+        "congelar": lidos.congelar is not None,
+        "baixar": lidos.baixar,
+        "coletar": lidos.coletar is not None,
+        "fatores": lidos.fatores,
+        "historia_6": lidos.historia_6 is not None,
+    }
+    avulsos = [opcao for opcao, marcado in marcados.items() if marcado]
     if avulsos:
         if len(avulsos) > 1 or lidos.fase is not None or lidos.medida is not None or lidos.ate_selecao:
-            parser.error("--comparar e --congelar vão sozinhos, sem --fase, --medida ou --ate-selecao")
+            parser.error(f"--{'/--'.join(OPCOES_AVULSAS)} vão sozinhos, sem --fase, --medida ou --ate-selecao")
         if lidos.comparar is not None:
             comparar_congeladas(*lidos.comparar)
-        else:
+        elif lidos.congelar is not None:
             congelar(*lidos.congelar)
+        elif lidos.baixar:
+            baixar()
+        elif lidos.coletar is not None:
+            coletar(None if lidos.coletar == COLETA_PADRAO else lidos.coletar, consultar=not lidos.sem_rede)
+        elif lidos.fatores:
+            conferir_fatores()
+        else:
+            historia_6(lidos.historia_6)
         return
     if lidos.fase is None:
-        parser.error("--fase é obrigatório (salvo com --comparar ou --congelar)")
+        parser.error(f"--fase é obrigatório (salvo com --{', --'.join(OPCOES_AVULSAS)})")
     if lidos.medida is not None and (lidos.fase == 1 or lidos.ate_selecao):
         parser.error("--medida só vale com --fase 2 ou 3 e sem --ate-selecao")
     if lidos.fase == 3 and lidos.ate_selecao:

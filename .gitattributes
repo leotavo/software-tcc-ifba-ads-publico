@@ -11,3 +11,6 @@ eventos.csv -text
 
 # Conteúdo da tag da execução congelada (pacote 15): bytes intactos, conferidos pelos SHA256SUMS registrados.
 congelada/** -text
+
+# Tabela de fatores (V3, pacote 18): bytes fixos pelo SHA-256 de [dados] fatores_sha256 (crítica do pacote 18, A4-B).
+fatores.csv -text
