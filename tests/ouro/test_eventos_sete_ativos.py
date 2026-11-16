@@ -34,7 +34,7 @@ DESCARTES = {"PETR4": ["2022-05-23"], "TOTS3": ["2020-04-27", "2025-12-15"]}
 REPETIDOS_SOMAM = {
     ("EQTL3", "2012-03-19"): 0.46,  # 3 parcelas de 0,1533 (Histórico de Dividendos do RI)
     ("EQTL3", "2013-04-30"): 0.17,  # 2 x 0,085
-    ("ITSA4", "2025-02-28"): 0.0470590,  # JCP do 4º tri de 2024 e do 1º tri de 2025
+    ("ITSA4", "2025-02-28"): 2 * 0.0235295 * 0.85,  # JCP do 4º tri de 2024 e do 1º de 2025, líquido (G11, pacote 16)
 }
 
 
@@ -231,5 +231,5 @@ def test_gerar_ouro_grava_a_mesma_conciliacao_sem_pendencia(por_ativo, valores, 
     assert (tmp_path / "mudancas-sem-salto.csv").read_text("utf-8").startswith("# Mudancas de DISMES")
     for nome in ("mudancas.csv", "descartes.csv", "mudancas-sem-salto.csv"):  # RNF3 (crítica do pacote 15, A1)
         cabecalho = next(lin for lin in (tmp_path / nome).read_text("utf-8").splitlines() if not lin.startswith("#"))
-        assert not set(cabecalho.split(",")) & {"fechamento_com", "salto", "provento", "residuo"}, nome
+        assert not set(cabecalho.split(",")) & {"fechamento_com", "salto", "provento", "residuo", "referencia"}, nome
     assert "fechamento_com" in gravadas["mudancas"].columns  # a tabela devolvida aos testes segue com o preço

@@ -6,9 +6,10 @@ uma com a sua linha em `execucoes.tsv`, a etapa B na subpasta `medida/`. Este m�
 - `conferir_arquivos` confere uma pasta contra os próprios `SHA256SUMS`: cada arquivo listado existe e tem o SHA-256
   listado, e não há arquivo fora das listas (crítica do pacote 15, A2).
 - `comparar` confere que duas execuções congeladas, em pastas diferentes, gravaram os mesmos arquivos, byte a byte,
-  salvo o relatório da etapa B (horários, duração e máquina) e, em `etapa-a.json`, os campos de horário e máquina
-  (plano §2: "a congelada completa se repete uma vez [...] com comparação de *hash*"; pacote 15: "só o relatório pode
-  diferir").
+  salvo o relatório da etapa B, que tem de ser igual com as linhas voláteis mascaradas (horários, duração, tempos de
+  execução, pico de memória, máquina e o nome da pasta; G16, decisão do autor de 13/11/2026, pacote 16), e, em
+  `etapa-a.json`, os campos de horário e máquina (plano §2: "a congelada completa se repete uma vez [...] com
+  comparação de *hash*").
 - `conteudo_da_tag` grava a pasta versionada que vai para a *tag*: as três previsões sem a coluna do rótulo,
   comprimidas sem data e sem nome no cabeçalho do gzip (G4, decisão do autor de 08/11/2026: os termos da B3 não
   autorizam publicar dados nem séries derivadas; a *tag* leva previsões, escore e tipo do dia), os arquivos das listas
@@ -21,6 +22,7 @@ Lê os `SHA256SUMS` das pastas e as linhas de `execucoes.tsv` que o comando pass
 import gzip
 import hashlib
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -29,10 +31,22 @@ import pandas as pd
 from avaliacao.saidas import sha256_dos_arquivos
 
 # Nome da tag anotada da execução congelada, com versão (crítica do pacote 15, A9; ADR-0013, §6e): um conserto depois
-# da tag roda outra congelada e cria a -v2 sobre uma pasta `congelada/` refeita. Fica no código, e não no manifesto,
-# porque o manifesto está congelado pela tag `manifesto-v3`.
-TAG_CONGELADA = "execucao-congelada-v1"
+# da tag roda outra congelada e cria a versão seguinte sobre uma pasta `congelada/` refeita. Fica no código, e não no
+# manifesto, porque o manifesto está congelado pela tag dele. A -v1 (10/11/2026) fica na tag dela; o pacote 16
+# (14/11/2026, decisões de 13/11) passa à -v2.
+TAG_CONGELADA = "execucao-congelada-v2"
 RELATORIO = "medida/relatorio-execucao.md"
+# O que muda no relatório de uma execução para outra, com o que entra no lugar (G16, pacote 16). Os formatos são os de
+# `saidas.py` e `__main__.py`: horário ISO com fuso, `str(timedelta)` sem fração, segundos e MiB com uma casa, a linha
+# da máquina e o nome da pasta de saída, que leva o segundo do início. O resto do relatório é comparado como está.
+VOLATEIS_RELATORIO = (
+    (r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}", "<horário>"),
+    (r"duração: (?:\d+ days?, )?\d+:\d{2}:\d{2}", "duração: <duração>"),
+    (r"(?m)^- Máquina: .*$", "- Máquina: <máquina>"),
+    (r"\b(fase[123](?:-medida)?)-\d{8}T\d{6}-", r"\1-<início>-"),
+    (r"\b\d+\.\d s; pico de memória rastreado \d+\.\d MiB", "<s> s; pico de memória rastreado <MiB> MiB"),
+    (r"Execução: \d+\.\d s\b", "Execução: <s> s"),
+)
 ETAPA_A_JSON = "etapa-a.json"
 VOLATEIS_ETAPA_A = ("inicio", "fim", "maquina")  # mudam de uma execução para outra; o resto de etapa-a.json, não
 PREVISOES = ("previsoes-teste.csv", "previsoes-validacao.csv", "previsoes-linha-de-base.csv")
@@ -124,11 +138,23 @@ def _etapa_a_sem_volateis(pasta: Path) -> dict:
     return {k: v for k, v in dados.items() if k not in VOLATEIS_ETAPA_A}
 
 
+def relatorio_sem_volateis(texto: str) -> str:
+    """O relatório com cada trecho de `VOLATEIS_RELATORIO` trocado pela marca (G16, pacote 16)."""
+    for padrao, marca in VOLATEIS_RELATORIO:
+        texto = re.sub(padrao, marca, texto)
+    return texto
+
+
+def _relatorio_sem_volateis(pasta: Path) -> str:
+    return relatorio_sem_volateis((pasta / RELATORIO).read_text("utf-8"))
+
+
 def comparar(a: Path, b: Path) -> pd.DataFrame:
     """Compara duas execuções congeladas arquivo a arquivo pelos `SHA256SUMS`; uma linha por arquivo.
 
-    `aceito` é "sim" quando o arquivo é igual, byte a byte; quando é o relatório da etapa B; ou quando é
-    `etapa-a.json` e fica igual sem os campos de `VOLATEIS_ETAPA_A`. Arquivo que só existe numa das duas não é aceito.
+    `aceito` é "sim" quando o arquivo é igual, byte a byte; quando é o relatório da etapa B e fica igual com as linhas
+    voláteis mascaradas (`relatorio_sem_volateis`, G16); ou quando é `etapa-a.json` e fica igual sem os campos de
+    `VOLATEIS_ETAPA_A`. Arquivo que só existe numa das duas não é aceito.
     Para se as duas pastas forem a mesma (A2). Confia nas listas: o comando confere antes os arquivos de cada pasta.
     """
     if Path(a).resolve() == Path(b).resolve():
@@ -142,7 +168,8 @@ def comparar(a: Path, b: Path) -> pd.DataFrame:
         if not sa or not sb:
             nota = f"só em {'a' if sa else 'b'}"
         elif not igual and nome == RELATORIO:
-            aceito, nota = True, "relatório: horários, duração e máquina"
+            aceito = _relatorio_sem_volateis(a) == _relatorio_sem_volateis(b)
+            nota = "igual sem as linhas voláteis" if aceito else "difere fora das linhas voláteis"
         elif not igual and nome == ETAPA_A_JSON:
             aceito = _etapa_a_sem_volateis(a) == _etapa_a_sem_volateis(b)
             nota = f"igual sem {', '.join(VOLATEIS_ETAPA_A)}" if aceito else "difere fora dos campos de horário"

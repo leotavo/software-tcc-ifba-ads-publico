@@ -83,14 +83,34 @@ def conferir_regras(caminho_proventos: Path, caminho_capital: Path, regras: dict
         raise ValueError("regras do manifesto sem correspondência:\n  " + "\n  ".join(problemas))
 
 
+JCP = "JRS CAP PROPRIO"  # rótulo do juro sobre capital próprio na coleta do portal
+REGRAS_JCP = ("bruto", "liquido")
+
+
+def fator_do_jcp(regras: dict) -> float:
+    """O fator do JCP pela seção `[eventos]` (pacote 16, G11): 1 se "bruto"; `jcp_fator` se "liquido", estritamente
+    entre 0 e 1. Outra regra, fator ausente ou fora do intervalo para a execução."""
+    if regras.get("jcp") not in REGRAS_JCP:
+        raise ValueError(f"[eventos] jcp {regras.get('jcp')!r}: esperado um de {REGRAS_JCP}")
+    if regras["jcp"] == "bruto":
+        return 1.0
+    fator = regras.get("jcp_fator")
+    if type(fator) is not float or not 0.0 < fator < 1.0:
+        raise ValueError(f"[eventos] jcp_fator {fator!r}: número estritamente entre 0 e 1 com o JCP líquido")
+    return fator
+
+
 def ler_proventos(caminho: Path, ativo: str, regras: dict | None = None) -> pd.DataFrame:
-    """Proventos em dinheiro da classe do ativo, somados por último dia "com"; valor bruto por ação.
+    """Proventos em dinheiro da classe do ativo, somados por último dia "com"; valor por ação.
 
-    Lê a coleta do portal da B3 (`[dados] proventos`). O JCP fica bruto (`[eventos] jcp`). O portal dá alguns valores
-    por lote de mil ações (`quotedPerShares`); aqui eles viram valor por ação. Ativo sem nenhuma linha na coleta para
-    a execução: código errado não vira "sem proventos".
+    Lê a coleta do portal da B3 (`[dados] proventos`). O portal dá alguns valores por lote de mil ações
+    (`quotedPerShares`); aqui eles viram valor por ação. Ativo sem nenhuma linha na coleta para a execução: código
+    errado não vira "sem proventos".
 
-    Com `regras` (a seção `[eventos]` do manifesto, pacote 6a): tipo fora de `tipos_provento` para a execução; a
+    Com `regras` (a seção `[eventos]` do manifesto, pacote 6a): o JCP segue `jcp` (pacote 16, G11): "liquido" multiplica
+    o valor de cada linha `JRS CAP PROPRIO` por `jcp_fator` antes da soma por data; "bruto" deixa como vem; outro valor,
+    ou fator fora de (0, 1), para a execução. Sem `regras` (só os testes de unidade), os valores vêm como no portal.
+    Tipo fora de `tipos_provento` para a execução; a
     coluna `listado` marca as datas com tipo de `tipos_listados`; um grupo de linhas idênticas soma tudo se está em
     `repetidos_somam`, conta uma vez se está em `repetidos_unicos` e, fora das duas listas, marca a data em
     `repetido_pendente` (o `fatores` para a execução se a data cai dentro da série). Grupo = mesmas colunas de
@@ -113,6 +133,8 @@ def ler_proventos(caminho: Path, ativo: str, regras: dict | None = None) -> pd.D
         pendente = repetida & ~unicos & ~somam
         linhas, pendente = linhas[~sobra], pendente[~sobra]
     valor = linhas["valueCash"].str.replace(",", ".").astype(float) / linhas["quotedPerShares"].astype(int)
+    if regras is not None:
+        valor = valor.where(linhas["corporateAction"] != JCP, valor * fator_do_jcp(regras))
     listados = set(regras["tipos_listados"]) if regras is not None else set()
     proventos = pd.DataFrame(
         {

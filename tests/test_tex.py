@@ -99,13 +99,13 @@ def _tabela():
     return pd.DataFrame(linhas)
 
 
-FONTE = "commit abc1234; tag da execução execucao-congelada-v1; tag do manifesto manifesto-v3"
+FONTE = "commit abc1234; tag da execução execucao-congelada-v2; tag do manifesto manifesto-v3"
 
 
 @pytest.mark.rf("RF16")
 def test_tabela_da_medida_uma_linha_por_modelo_duas_a_mais_e_rodape_fora_do_tabular():
     linhas = saidas.tex_tabela_medida(_tabela(), FONTE).splitlines()
-    assert linhas[0].startswith("% Tabela da medida (RF16)") and "execucao-congelada-v1" in linhas[0]
+    assert linhas[0].startswith("% Tabela da medida (RF16)") and "execucao-congelada-v2" in linhas[0]
     assert linhas[1] == r"\begin{tabular}{lrrrrrrrrrrrl}" and linhas[-2] == r"\end{tabular}"
     corpo = [linha for linha in linhas if linha.startswith(("Regressão", r"\emph{Random", r"\emph{Gradient"))]
     assert corpo == [
@@ -120,7 +120,7 @@ def test_tabela_da_medida_uma_linha_por_modelo_duas_a_mais_e_rodape_fora_do_tabu
     assert r"\multicolumn{13}{l}{Ativo-dias de teste: alta 13.230; baixa 5.838.} \\" in linhas
     assert r"\multicolumn{13}{l}{Taxa-base de ``sobe'' (\%): alta 41{,}55; baixa 51{,}82.} \\" in linhas
     assert linhas[-1] == (
-        r"\par\smallskip{\footnotesize Execução: commit abc1234; tag da execução execucao-congelada-v1; tag do "
+        r"\par\smallskip{\footnotesize Execução: commit abc1234; tag da execução execucao-congelada-v2; tag do "
         r"manifesto manifesto-v3. \emph{d} calculado antes do arredondamento: pode diferir em 0{,}01 da diferença das "
         r"AB impressas.}"
     )

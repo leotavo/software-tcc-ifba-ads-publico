@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from avaliacao import manifesto
-from avaliacao.atributos import calcular, colunas
+from avaliacao.atributos import arredondar, calcular, colunas
 from avaliacao.eventos import ajustar
 
 ATRIBUTOS = manifesto.carregar()["atributos"]
@@ -129,3 +129,43 @@ def test_t6_evento_posterior_nao_muda_atributos_de_dias_anteriores():
         ate = serie["data"] <= data_com
         np.testing.assert_allclose(todos[ate], anteriores[ate], rtol=1e-9, atol=1e-12)
         assert not np.allclose(todos[~ate], anteriores[~ate], rtol=1e-9, atol=1e-12)  # depois do evento, muda
+
+
+@pytest.mark.rf("RF07", "RNF1")
+def test_v2_arredonda_cada_atributo_a_12_algarismos_significativos():
+    # Pacote 16 (V2 e G9, decisão do autor de 13/11/2026): o decimal mais próximo com 12 algarismos significativos,
+    # lido de volta como float; relativo, com o mesmo efeito nas razões (1e-3 a 1e-1) e no RSI (0 a 100).
+    tabela = pd.DataFrame(
+        {
+            "razao": [0.123456789012345, -0.00123456789012345, 0.0, -0.0, np.nan],
+            "rsi": [99.99999999999949, 50.0, 12.3456789012349, 1e-300, 100.0],
+        },
+        index=[10, 11, 12, 13, 14],
+    )
+    feito = arredondar(tabela, 12)
+    assert list(feito.columns) == ["razao", "rsi"] and list(feito.index) == [10, 11, 12, 13, 14]
+    assert feito["razao"].iloc[:4].tolist() == [0.123456789012, -0.00123456789012, 0.0, 0.0]
+    assert np.signbit(feito["razao"].iloc[3]) and np.isnan(feito["razao"].iloc[4])  # -0,0 e NaN ficam
+    assert feito["rsi"].tolist() == [100.0, 50.0, 12.3456789012, 1e-300, 100.0]
+    gerador = np.random.default_rng(0)
+    aleatoria = pd.DataFrame(gerador.normal(0, 1, (300, 3)) * 10.0 ** gerador.integers(-4, 3, (300, 3)))
+    referencia = aleatoria.map(lambda x: float(f"{x:.11e}"))
+    pd.testing.assert_frame_equal(arredondar(aleatoria, 12), referencia, check_exact=True)
+    assert ((arredondar(aleatoria, 12) - aleatoria).abs() <= 5e-12 * aleatoria.abs()).all().all()
+    pd.testing.assert_frame_equal(arredondar(arredondar(aleatoria, 12), 12), arredondar(aleatoria, 12))  # idempotente
+    assert (arredondar(aleatoria, 12) != aleatoria).any().any()  # arredonda de fato
+    for ruim in (0, 18, 12.0, True, "12"):
+        with pytest.raises(ValueError, match="algarismos"):
+            arredondar(tabela, ruim)
+
+
+@pytest.mark.rf("RF07")
+def test_v2_perturbacao_relativa_de_1e_14_some_no_arredondamento():
+    # G9: a escolha do GB mudava com perturbação relativa de 1e-14 (crítica do pacote 8, A1). Longe da metade da
+    # última casa, a perturbação some; perto dela, ainda pode virar (INFERÊNCIA do plano, §13.5): o teste conta.
+    gerador = np.random.default_rng(1)
+    base = pd.DataFrame(gerador.uniform(-0.1, 0.1, (2000, 4)))
+    perturbada = base * (1 + 1e-14 * gerador.uniform(-1, 1, base.shape))
+    mudaram = (arredondar(base, 12) != arredondar(perturbada, 12)).to_numpy().sum()
+    assert mudaram < 0.01 * base.size  # cerca de 1e-14 / 1e-12 = 1% no pior caso; aqui, bem menos
+    assert (base != perturbada).to_numpy().sum() > 0.9 * base.size

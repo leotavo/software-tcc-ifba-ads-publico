@@ -162,4 +162,7 @@ def test_t8_preco_de_2015_em_diante_nao_muda_as_validacoes_conjuntas(valores, pr
     outro = pd.concat(partes, ignore_index=True)
     sem_escore = [coluna for coluna in previsoes.columns if coluna != "escore"]
     pd.testing.assert_frame_equal(outro[sem_escore], previsoes[sem_escore])
-    np.testing.assert_allclose(outro["escore"], previsoes["escore"], rtol=0, atol=1e-12)
+    # Pacote 16 (V2): o arredondamento a 12 algarismos leva o ruído de 1e-16 do ajuste (painel cortado x inteiro) a um
+    # salto de até 1e-12 nos atributos perto da metade da 12ª casa; no escore da logística, até 6,7e-12 (14/11/2026,
+    # 1.028 de 9.561 linhas; nenhuma previsão muda). A tolerância 1e-10 é consequência permanente da V2 (O1, painel 94).
+    np.testing.assert_allclose(outro["escore"], previsoes["escore"], rtol=0, atol=1e-10)

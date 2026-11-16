@@ -127,7 +127,8 @@ def test_r8_semestres_pela_copia_de_28_09_sobre_o_estado_do_produto(estado, orig
     with contextlib.redirect_stdout(buffer):
         for inicio in ["20150101", "20160101", "20170101"]:
             original_28_09.conta_regime(estado, inicio, "20251231")
-    assert buffer.getvalue().splitlines() == ler_original("conta_regime_e_alvo.saida.txt").splitlines()[8:83]
+    # Desde o pacote 16 (crítica, A3), a cópia guarda só as linhas 9 a 83 da saída de 28/09 (ORIGEM.md).
+    assert buffer.getvalue().splitlines() == ler_original("conta_regime_e_alvo.saida.txt").splitlines()
 
 
 @pytest.mark.rf("RF08")

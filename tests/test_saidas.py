@@ -59,6 +59,7 @@ def test_relatorio_traz_commit_tag_tempo_maquina_tentativas_e_o_que_ficou_de_for
         "versoes": "python=3.14.4",
         "eventos_sha256": "e" * 64,
         "proventos_sha256": "p" * 64,
+        "proventos_arquivo": "proventos_b3-2026-11-14.csv",
         "tentativas": 3,
         "modelo": "logistica",
         "parametro": "C",

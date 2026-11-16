@@ -24,7 +24,7 @@ import pandas as pd  # noqa: E402
 
 from avaliacao import execucao, manifesto, medida  # noqa: E402
 from avaliacao.__main__ import _previsoes_lidas  # noqa: E402
-from avaliacao.atributos import colunas  # noqa: E402
+from avaliacao.atributos import arredondar, calcular, colunas  # noqa: E402
 
 SAIDA.mkdir(parents=True, exist_ok=True)
 valores = manifesto.carregar()
@@ -36,6 +36,9 @@ refs = execucao.referencias_do_ajuste(valores)
 print("montando painel", flush=True)
 painel = execucao.montar_painel(valores, ativos=valores["ativos"]["codigos"])
 atr = colunas(valores["atributos"])
+# Pacote 16 (crítica, A1): o painel já sai arredondado; a perturbação entra nos atributos crus e o arredondamento vem
+# depois, como no produto (`execucao.estabilidade_da_escolha`).
+crus = calcular(painel[["ativo", "data", "abertura", "fechamento"]], valores["atributos"])[atr]
 linhas = []
 for modelo in ("hist_gradient_boosting", "logistica"):
     base = congelado[congelado["modelo"] == modelo].reset_index(drop=True)
@@ -43,8 +46,10 @@ for modelo in ("hist_gradient_boosting", "logistica"):
         p = painel.copy()
         if k:
             rng = np.random.default_rng(1000 + k)
+            perturbado = crus.copy()
             for c in atr:
-                p[c] = p[c] * (1 + 1e-14 * rng.uniform(-1, 1, len(p)))
+                perturbado[c] = crus[c] * (1 + 1e-14 * rng.uniform(-1, 1, len(p)))
+            p[atr] = arredondar(perturbado, valores["atributos"]["algarismos_significativos"])
         prev, _ = execucao.previsoes_de_teste_do_modelo(p, modelo, escolhas[modelo], valores, refs)
         m = prev.merge(base, on=["data", "ativo", "janela"], suffixes=("", "_c"))
         med = medida.medida_do_modelo(prev, estado)

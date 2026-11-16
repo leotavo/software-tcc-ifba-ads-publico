@@ -227,7 +227,7 @@ def test_fase_2_completa_para_sem_os_campos_fase2_na_tag(espioes_fase_2, monkeyp
 
 
 def _teste_dos_quatro():
-    """Previsões dos quatro em J00 e J01; árvore e RF com as dez sementes deslocadas pelo índice da janela (A1)."""
+    """Previsões dos quatro em J00 e J01; árvore e RF com as dez sementes em cada janela (G1, pacote 16)."""
     from test_tabelas_fase_2 import _bloco, _deslocado
 
     partes = [_deslocado(modelo, ativos=("LREN3", "BOVA11")) for modelo in ("arvore", "random_forest")]
@@ -501,6 +501,15 @@ def test_pacote_12_fase_3_publica_as_retiradas_e_o_passo_4_decide_pela_tabela(fa
     relatorio = (fase_3 / "relatorio-execucao.md").read_text("utf-8")
     assert "Teste de estabilidade no tempo (RF21, RF37)" in relatorio and "para as 11 retiradas" in relatorio
     assert "com 4 datas depois delas" in relatorio  # blocos - 1 do manifesto, aqui 5 - 1 (A4)
+    # G13 (pacote 16): a regra executada das retiradas numa frase própria, ao lado do texto congelado do manifesto.
+    assert (
+        "**Regra executada das retiradas:** datas do ano retiradas; blocos dentro de cada segmento da série colada, "
+        "sem cruzar a emenda." in relatorio
+    )
+    assert "`datas do ano retiradas; blocos sorteados na serie colada`" in relatorio
+    # Pacote 16: o relatório não cita o nome do arquivo de proventos da -v1; o nome vem de `[dados] proventos`.
+    assert "proventos_b3.csv" not in relatorio
+    assert f"SHA-256 de `{comando.manifesto.carregar()['dados']['proventos']}`" in relatorio
     cabecalho = next(linha for linha in relatorio.splitlines() if "ano_retirado" in linha)  # a tabela das retiradas
     assert all(coluna in cabecalho for coluna in ("largura_razao", "validas", "taxa_descarte"))  # A4
     assert "teste de estabilidade" not in " ".join(comando.FORA_FASE_3)
@@ -904,6 +913,9 @@ def test_pacote_13_reproducao_duas_execucoes_da_fase_3_dao_os_mesmos_arquivos(fa
     assert {nome for nome in a if a[nome] != b[nome]} <= {"relatorio-execucao.md"}
     relatorios = [sem_tempos((p / "relatorio-execucao.md").read_text("utf-8")) for p in (primeira, segunda)]
     assert relatorios[0] == relatorios[1]
+    # G16 (pacote 16): a máscara do `--comparar` também iguala os dois relatórios reais do comando.
+    brutos = [(p / "relatorio-execucao.md").read_text("utf-8") for p in (primeira, segunda)]
+    assert comando.congelada.relatorio_sem_volateis(brutos[0]) == comando.congelada.relatorio_sem_volateis(brutos[1])
 
 
 @pytest.mark.rf("RNF1", "RF35")
@@ -920,6 +932,54 @@ def test_pacote_13_reproducao_em_dois_processos_com_hash_seed_diferente(fase_2_r
     assert {nome for nome in a if a[nome] != b[nome]} <= {"relatorio-execucao.md"}
     relatorios = [sem_tempos((p / "relatorio-execucao.md").read_text("utf-8")) for p in pastas]
     assert relatorios[0] == relatorios[1]
+
+
+@pytest.mark.rf("RNF1", "RF35")
+def test_g5_etapa_b_roda_sem_scikit_learn_e_grava_os_mesmos_arquivos(fase_2_registrada, tmp_path):
+    """Pacote 16 (G5, decisão do autor de 13/11/2026): a etapa B não importa o treino. Num processo em que o
+    scikit-learn não pode ser importado, ela roda e grava os mesmos arquivos que num processo com ele (salvo o
+    relatório, igual sem as linhas voláteis)."""
+    _, _, origem = fase_2_registrada
+    ajustes = {"intervalo": {"B": 100, "blocos": 5, "blocos_sensibilidade": 10}}
+    com, sem = tmp_path / "com-sklearn", tmp_path / "sem-sklearn"
+    etapa_b_em_outro_processo(origem, com, tmp_path / "registro.tsv", ajustes, 1)
+    etapa_b_em_outro_processo(origem, sem, tmp_path / "registro.tsv", ajustes, 1, sem_sklearn=True)
+    a, b = somas(com), somas(sem)
+    assert set(a) == set(b) and "desfechos.csv" in a
+    assert {nome for nome in a if a[nome] != b[nome]} <= {"relatorio-execucao.md"}
+    relatorios = [
+        comando.congelada.relatorio_sem_volateis((p / "relatorio-execucao.md").read_text("utf-8")) for p in (com, sem)
+    ]
+    assert relatorios[0] == relatorios[1]
+
+
+@pytest.mark.rf("RNF1")
+def test_g5_ponto_de_entrada_carrega_sem_importar_o_scikit_learn():
+    # O comando inteiro (`avaliacao.__main__`, com `execucao` e `modelos`) carrega sem o scikit-learn: ele só entra
+    # quando um modelo é construído ou treinado. O treino, sem ele, para com o erro de import.
+    import subprocess
+    import sys
+
+    from apoio_reproducao import SEM_SKLEARN, SRC
+
+    codigo = SEM_SKLEARN + (
+        "import avaliacao.__main__, avaliacao.modelos as m\n"
+        "assert 'sklearn' not in [n.split('.')[0] for n in sys.modules if sys.modules[n] is not None]\n"
+        "try:\n"
+        "    m.construir('arvore', 3, 0, avaliacao.__main__.manifesto.carregar())\n"
+        "except ImportError:\n"
+        "    print('treino sem sklearn: ImportError')\n"
+    )
+    feito = subprocess.run(
+        [sys.executable, "-B", "-c", codigo],
+        env={**__import__("os").environ, "PYTHONPATH": str(SRC), "PYTHONIOENCODING": "utf-8"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert feito.returncode == 0, feito.stderr[-2000:]
+    assert "treino sem sklearn: ImportError" in feito.stdout
 
 
 def _independente_d(teste: pd.DataFrame, modelo: str, coluna: str) -> float:
@@ -1165,7 +1225,7 @@ def test_pacote_15_congelada_roda_a_etapa_a_e_a_etapa_b_da_fase_3_com_um_comando
     assert "tabela-medida.tex" in somas_b and "tabela-por-ativo.tex" in somas_b
     tex = (pasta / "medida" / "tabela-medida.tex").read_text("utf-8")
     assert tex.count("commit abc1234;") == 2 and "(etapa A)" not in tex  # o mesmo commit nas duas etapas, uma vez
-    assert "tag da execução execucao-congelada-v1; tag do manifesto manifesto-v3" in tex  # crítica do pacote 15, A5
+    assert "tag da execução execucao-congelada-v2; tag do manifesto manifesto-v3" in tex  # crítica do pacote 15, A5
     assert r"Regressão logística & " in tex
     relatorio = (pasta / "medida" / "relatorio-execucao.md").read_text("utf-8")
     assert "python -m avaliacao --fase 3  # etapa B" in relatorio and "tabelas em .tex" not in relatorio
@@ -1206,7 +1266,7 @@ def test_pacote_15_medida_aceita_a_etapa_a_da_congelada_e_refaz_as_mesmas_tabela
     for nome in ARQUIVOS_DA_ETAPA_B_FASE_3 - {"relatorio-execucao.md", "SHA256SUMS"} - texs:
         assert (refeita / nome).read_bytes() == (pasta / "medida" / nome).read_bytes(), nome
     for nome in texs:  # a --medida não cita a tag da execução (crítica do pacote 15, A5); o resto é igual
-        sem_tag = (pasta / "medida" / nome).read_text("utf-8").replace("; tag da execução execucao-congelada-v1", "")
+        sem_tag = (pasta / "medida" / nome).read_text("utf-8").replace("; tag da execução execucao-congelada-v2", "")
         assert (refeita / nome).read_text("utf-8") == sem_tag, nome
 
 
@@ -1270,7 +1330,7 @@ def test_pacote_15_congelar_confere_o_registro_e_grava_a_tag_sem_rotulo(
     _registro_renomeado(todos[antes:], nome_original, "congelada-2")
     comando.main(["--congelar", str(primeira), str(segunda)])
     saida = capsys.readouterr().out
-    assert "git tag -a execucao-congelada-v1 -F" in saida and "git push origin execucao-congelada-v1" in saida
+    assert "git tag -a execucao-congelada-v2 -F" in saida and "git push origin execucao-congelada-v2" in saida
     assert guardas[-2:] == ["registro", ("codigo", "abc1234")]  # a guarda do registro vem antes das pastas
     teste = (primeira / "previsoes-teste.csv").read_text("utf-8").splitlines()
     sem = gzip.decompress((destino / "previsoes-teste.csv.gz").read_bytes()).decode().splitlines()
@@ -1359,3 +1419,113 @@ def test_pacote_15_previsoes_contra_a_ultima_fase_2_dizem_quais_mudaram(congelad
     assert comando._previsoes_contra_a_ultima_fase_2(primeira)["previsoes_comparadas_com"].endswith(
         "(ausente do disco)"
     )
+
+
+def _falha(*args, **kwargs):
+    raise RuntimeError("falha plantada depois da pasta")
+
+
+@pytest.mark.rf("RNF1", "RF29")
+def test_g7_etapa_a_que_falha_deixa_so_a_pasta_parcial(fase_2_registrada, monkeypatch):
+    # Pacote 16 (G7, decisão do autor de 13/11/2026): cada etapa grava em `<pasta>.parcial` e só a renomeia depois do
+    # `SHA256SUMS`, antes da linha no registro. Pasta sem o sufixo é sempre etapa completa e registrada.
+    _, registros, saida = fase_2_registrada
+    assert (saida / "medida" / "SHA256SUMS").is_file() and not list(saida.parent.rglob("*.parcial"))  # sucesso: nada
+    saida.rename(saida.parent / "primeira")  # a pasta leva o segundo do início no nome
+    antes = len(registros)
+    monkeypatch.setattr(comando, "previsoes_da_linha_de_base", _falha)
+    with pytest.raises(RuntimeError, match="falha plantada"):
+        comando.main(["--fase", "2"])
+    novas = sorted(p.name for p in saida.parent.glob("fase2-*"))
+    assert len(novas) == 1 and novas[0].endswith(".parcial"), novas
+    assert (saida.parent / novas[0] / "previsoes-teste.csv").is_file()  # gravou antes de falhar
+    assert not (saida.parent / novas[0] / "SHA256SUMS").exists() and len(registros) == antes
+
+
+@pytest.mark.rf("RNF1", "RF29")
+def test_g7_etapa_b_que_falha_deixa_so_a_pasta_parcial(fase_2_registrada, monkeypatch):
+    _, registros, saida = fase_2_registrada
+    _fase_3_pequena(monkeypatch)
+    antes = len(registros)
+    monkeypatch.setattr(comando.desfecho, "desfechos", _falha)
+    with pytest.raises(RuntimeError, match="falha plantada"):
+        comando.main(["--fase", "3", "--medida", str(saida)])
+    pastas = sorted(p.name for p in saida.parent.glob("fase3-medida-*"))
+    assert len(pastas) == 1 and pastas[0].endswith(".parcial"), pastas
+    assert (saida.parent / pastas[0] / "intervalos.csv").is_file() and len(registros) == antes
+
+
+@pytest.mark.rf("RNF1")
+def test_g7_pasta_parcial_recusa_pasta_ou_parcial_que_ja_existe(tmp_path):
+    final = tmp_path / "fase3-20261114T000000-abc1234"
+    parcial = comando._pasta_parcial(final)
+    assert parcial == tmp_path / "fase3-20261114T000000-abc1234.parcial" and parcial.is_dir() and not final.exists()
+    with pytest.raises(RuntimeError, match="já existe"):
+        comando._pasta_parcial(final)  # sobra de tentativa interrompida: não se grava por cima
+    assert comando._concluir(parcial) == final and final.is_dir() and not parcial.exists()
+    with pytest.raises(RuntimeError, match="já existe"):
+        comando._pasta_parcial(final)
+
+
+@pytest.mark.rf("RNF1", "RF29")
+def test_a4_fase_1_que_para_deixa_so_a_pasta_parcial(espioes):
+    # Crítica do pacote 16, A4 (decisão do autor de 14/11/2026, alternativa C): a Fase 1 também grava na parcial (P05).
+    chamadas, registros, tag, pasta = espioes
+    tag.update(_selecionar(espioes), C="1.0")  # escolha diferente da registrada: para depois de gravar a seleção
+    with pytest.raises(RuntimeError, match="difere da registrada na tag"):
+        comando.fase_1(ate_selecao=False)
+    novas = sorted(p.name for p in pasta.glob("fase1-*"))
+    assert len(novas) == 1 and novas[0].endswith(".parcial"), novas
+    assert (pasta / novas[0] / "selecao.csv").is_file() and len(registros) == 1  # só a do --ate-selecao
+
+
+@pytest.mark.rf("RNF1", "RF29")
+def test_a4_selecao_da_fase_2_que_para_deixa_so_a_pasta_parcial(espioes_fase_2, monkeypatch):
+    # A seleção da Fase 2 (P04) grava na parcial; sem sucesso, nada fica com o nome final nem no registro.
+    _, registros, pasta = espioes_fase_2
+    monkeypatch.setattr(comando, "estabilidade_da_escolha", _falha)
+    with pytest.raises(RuntimeError, match="falha plantada"):
+        comando.main(["--fase", "2", "--ate-selecao"])
+    novas = sorted(p.name for p in pasta.glob("fase2-*"))
+    assert len(novas) == 1 and novas[0].endswith(".parcial"), novas
+    assert (pasta / novas[0] / "selecao.csv").is_file() and registros == []
+
+
+@pytest.mark.rf("RNF1")
+def test_a4_concluir_tenta_de_novo_o_rename_negado_e_para_depois_de_cinco(tmp_path, monkeypatch):
+    # O Windows pode negar o rename logo depois de gravar (antivírus, indexador): nova tentativa curta, até cinco.
+    from pathlib import Path
+
+    original, negadas = Path.rename, []
+
+    def rename_que_falha(vezes):
+        def rename(self, alvo):
+            if len(negadas) < vezes:
+                negadas.append(self.name)
+                raise PermissionError("negado (plantado)")
+            return original(self, alvo)
+
+        return rename
+
+    monkeypatch.setattr(comando.time, "sleep", lambda s: None)
+    monkeypatch.setattr(Path, "rename", rename_que_falha(2))
+    parcial = comando._pasta_parcial(tmp_path / "fase3-20261114T000000-abc1234")
+    assert comando._concluir(parcial) == tmp_path / "fase3-20261114T000000-abc1234" and len(negadas) == 2
+    negadas.clear()
+    monkeypatch.setattr(Path, "rename", rename_que_falha(5))
+    parcial = comando._pasta_parcial(tmp_path / "fase3-20261114T000001-abc1234")
+    with pytest.raises(PermissionError, match="plantado"):
+        comando._concluir(parcial)
+    assert len(negadas) == 5 and parcial.is_dir()
+
+
+@pytest.mark.rf("RF29", "RF28")
+def test_a5_relatorio_da_fase_1_cita_o_arquivo_de_proventos_do_manifesto(espioes):
+    # Crítica do pacote 16, A5 (D02): o relatório da Fase 1 nomeia o arquivo de `[dados] proventos`, não o da -v1.
+    _, _, tag, pasta = espioes
+    tag.update(_selecionar(espioes))
+    comando.fase_1(ate_selecao=False)
+    (relatorio,) = pasta.glob("fase1-*/relatorio-execucao.md")
+    texto = relatorio.read_text("utf-8")
+    assert f"SHA-256 de `{comando.manifesto.carregar()['dados']['proventos']}`" in texto
+    assert "proventos_b3.csv" not in texto

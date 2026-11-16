@@ -3,18 +3,17 @@
 Uma função decide que linhas entram no treino e na avaliação (`linhas_elegiveis`); o treino recebe só essas linhas.
 Treino vazio, valor ausente, uma só classe ou falta de convergência param a execução: nenhum deles vira previsão.
 Os parâmetros fixos e a grade vêm de `[grade.<modelo>]` do manifesto; o parâmetro testado é o único campo com lista.
+
+O scikit-learn só é importado quando um modelo é construído ou treinado (`_sklearn`; G5, decisão do autor de 13/11/2026,
+pacote 16): o comando (`__main__`), `execucao` e este módulo carregam sem ele, e a etapa B, que não treina, roda num
+ambiente sem o scikit-learn.
 """
 
 import warnings
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
-from sklearn.exceptions import ConvergenceWarning
-from sklearn.linear_model import LogisticRegression
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
-from sklearn.tree import DecisionTreeClassifier
 
 from avaliacao.particao import conferir_sem_vazamento
 
@@ -22,6 +21,29 @@ MODELOS = ("logistica", "arvore", "random_forest", "hist_gradient_boosting")  # 
 # Acima deste número de linhas, o HistGradientBoostingClassifier sorteia a amostra dos limiares das faixas
 # (`subsample` de `_BinMapper`, 2 x 10^5 na 1.8.0). O texto diz que o GB não sorteia (Apêndice A); por isso, para.
 LINHAS_SEM_SORTEIO_GB = 200_000
+# A única regra de sementes por janela que o código executa (G1, decisão do autor de 13/11/2026, pacote 16). Até a
+# `execucao-congelada-v1`, a semente da janela de teste j era a do manifesto mais j.
+POR_JANELA = "as sementes do manifesto em toda janela, de validacao e de teste, sem somar o indice da janela"
+
+
+def _sklearn() -> SimpleNamespace:
+    """As classes do scikit-learn que o treino usa, importadas na hora (G5)."""
+    from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+    from sklearn.exceptions import ConvergenceWarning
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+    from sklearn.tree import DecisionTreeClassifier
+
+    return SimpleNamespace(
+        HistGradientBoostingClassifier=HistGradientBoostingClassifier,
+        RandomForestClassifier=RandomForestClassifier,
+        ConvergenceWarning=ConvergenceWarning,
+        LogisticRegression=LogisticRegression,
+        make_pipeline=make_pipeline,
+        StandardScaler=StandardScaler,
+        DecisionTreeClassifier=DecisionTreeClassifier,
+    )
 
 
 def linhas_elegiveis(painel: pd.DataFrame) -> pd.Series:
@@ -44,14 +66,15 @@ def parametro_da_grade(grade_modelo: dict) -> str:
 def sementes_do_corte(modelo: str, manifesto: dict, indice_janela: int | None) -> list[int | None]:
     """Sementes de treino de um corte (`[sementes]`): dez para árvore e RF, nenhuma (`[None]`) para os outros dois.
 
-    Na janela de teste de índice `j` (a partir de 0), cada semente do manifesto mais `j`; na validação (`None`), a
-    semente do manifesto sem índice (`[sementes] por_janela`).
+    As mesmas sementes do manifesto em toda janela, de validação (`indice_janela` `None`) e de teste, sem somar o índice
+    (`[sementes] por_janela`, G1). Para se `por_janela` trouxer outra regra: o código não executa regra que não conhece.
     """
     sementes = manifesto["sementes"]
     if modelo not in sementes["aplica_a"]:
         return [None]
-    soma = 0 if indice_janela is None else indice_janela
-    return [semente + soma for semente in sementes["modelos"]]
+    if sementes["por_janela"] != POR_JANELA:
+        raise ValueError(f"[sementes] por_janela {sementes['por_janela']!r}: o código executa só {POR_JANELA!r}")
+    return list(sementes["modelos"])
 
 
 def _conferir_treino(X: pd.DataFrame, y: pd.Series, atributos: list[str]) -> None:
@@ -80,10 +103,11 @@ def construir(modelo: str, valor, semente: int | None, manifesto: dict):
     if sorteia != (semente is not None):
         raise ValueError(f"{modelo}: semente {semente!r} incompatível com `[sementes] aplica_a`")
     pesos = manifesto["treino"]["pesos_classe"]
+    sk = _sklearn()
     if modelo == "logistica":
-        return make_pipeline(
-            StandardScaler(),
-            LogisticRegression(
+        return sk.make_pipeline(
+            sk.StandardScaler(),
+            sk.LogisticRegression(
                 C=valor,
                 l1_ratio=grade["l1_ratio"],
                 solver=grade["solver"],
@@ -92,9 +116,9 @@ def construir(modelo: str, valor, semente: int | None, manifesto: dict):
             ),
         )
     if modelo == "arvore":
-        return DecisionTreeClassifier(max_depth=valor, class_weight=pesos, random_state=semente)
+        return sk.DecisionTreeClassifier(max_depth=valor, class_weight=pesos, random_state=semente)
     if modelo == "random_forest":
-        return RandomForestClassifier(
+        return sk.RandomForestClassifier(
             n_estimators=grade["n_estimators"],
             max_features=grade["max_features"],
             min_samples_leaf=valor,
@@ -102,7 +126,7 @@ def construir(modelo: str, valor, semente: int | None, manifesto: dict):
             random_state=semente,
             n_jobs=-1,  # só no treino: com random_state fixo, as árvores não dependem do número de processos
         )
-    return HistGradientBoostingClassifier(
+    return sk.HistGradientBoostingClassifier(
         max_iter=valor,
         learning_rate=grade["learning_rate"],
         max_leaf_nodes=grade["max_leaf_nodes"],
@@ -122,11 +146,12 @@ def treinar(modelo: str, X: pd.DataFrame, y: pd.Series, valor, semente: int | No
     if modelo == "hist_gradient_boosting" and len(X) >= LINHAS_SEM_SORTEIO_GB:
         raise RuntimeError(f"GB com {len(X)} linhas: a partir de {LINHAS_SEM_SORTEIO_GB} a biblioteca sorteia")
     estimador = construir(modelo, valor, semente, manifesto)
+    convergencia = _sklearn().ConvergenceWarning
     with warnings.catch_warnings():
-        warnings.simplefilter("error", ConvergenceWarning)
+        warnings.simplefilter("error", convergencia)
         try:
             estimador.fit(X.to_numpy(), y.to_numpy())
-        except ConvergenceWarning as aviso:
+        except convergencia as aviso:
             raise RuntimeError(f"a logística não convergiu (C = {valor}): {aviso}") from None
     if modelo == "random_forest":
         # A previsão em paralelo soma as árvores numa ordem que varia entre execuções (diferença de 1e-16 no escore,

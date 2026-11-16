@@ -106,3 +106,22 @@ def test_pacote_7_chamada_sem_limite_de_rotulo_e_erro(painel):
         particionar(painel, inicio, fim)
     with pytest.raises(TypeError):
         particionar(painel, inicio, fim, TESTE_INICIO)  # posicional também é erro
+
+
+@pytest.mark.rf("RF09")
+def test_g12_borda_da_guarda_fim_de_rotulo_no_dia_do_inicio_para():
+    # Pacote 16 (G12, decisão do autor de 13/11/2026): a guarda redundante de `particao.py` compara com `>=`. Um rótulo
+    # do treino que termina no próprio dia em que a avaliação começa já vaza e para; um dia antes, não.
+    inicio = pd.Timestamp("2016-01-04")
+    painel = pd.DataFrame(
+        {
+            "data": pd.to_datetime(["2015-12-28", "2015-12-29", "2015-12-30"]),
+            "fim_rotulo": pd.to_datetime(["2015-12-31", "2016-01-01", "2016-01-03"]),
+        }
+    )
+    conferir_sem_vazamento(painel, painel.index, inicio)  # o maior fim de rótulo é a véspera do início
+    no_dia = painel.assign(fim_rotulo=painel["fim_rotulo"].where(painel.index != 2, inicio))
+    with pytest.raises(RuntimeError, match="vazamento"):
+        conferir_sem_vazamento(no_dia, no_dia.index, inicio)
+    sem_fim = painel.assign(fim_rotulo=pd.NaT)
+    conferir_sem_vazamento(sem_fim, sem_fim.index, inicio)  # dia sem fim de rótulo não vaza (a purga já o tira)

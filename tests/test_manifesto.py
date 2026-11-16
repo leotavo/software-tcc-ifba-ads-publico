@@ -51,6 +51,18 @@ def test_fixa_o_que_mudaria_os_numeros():
     assert atributos["macd_colunas"] == ["macd", "sinal"]
     assert atributos["rsi_media"] == "simples"
     assert atributos["rsi_formula"] == "100 - 100 / (1 + RS)"
+    assert atributos["algarismos_significativos"] == 12  # V2 e G9 (13/11/2026, pacote 16)
+    # V4 (coleta de 14/11/2026) e A2 da crítica do pacote 16 (alternativa C): o arquivo reconstruído na ordem das
+    # listas, com os bytes da coleta de 10/10; o nome com a data pega a volta silenciosa ao arquivo da -v1 (A5, B).
+    dados = MANIFESTO["dados"]
+    assert dados["proventos"] == "proventos_b3-2026-11-14.csv"
+    assert dados["portal_eventos"] == "eventos_portal_b3-2026-11-14.csv"
+    assert dados["sha256"][dados["proventos"]] == "5f0c9152dab893de8644e57e53962ceb8d7fd79032b5cd6425b33ed40ece8b95"
+    assert dados["sha256"][dados["portal_eventos"]] == (
+        "a99c035d54d69de49c1b182a31b96dea6004542ee7f3babaaacf9d35727073a2"
+    )
+    assert "14/11/2026" in MANIFESTO["eventos"]["fonte_primaria"]
+    assert "proventos_b3.csv" not in dados["sha256"] and "eventos_portal_b3.csv" not in dados["sha256"]
     assert MANIFESTO["treino"]["limiar_decisao"] == 0.5
     assert MANIFESTO["grade"]["logistica"]["solver"] == "lbfgs"
     assert MANIFESTO["intervalo"]["quantil"] == "linear"
@@ -61,9 +73,9 @@ def test_sementes_valem_na_validacao_e_nas_replicas():
     assert MANIFESTO["sementes"]["fases"] == ["validacao", "teste", "replicas"]
     assert MANIFESTO["sementes"]["agregacao"] == "media das AB por semente"
     por_janela = MANIFESTO["sementes"]["por_janela"]
-    assert (
-        por_janela
-        == "semente do manifesto + indice da janela de teste; na validacao, a semente do manifesto sem indice"
+    # G1 (decisão do autor de 13/11/2026, pacote 16): 0 a 9 em toda janela, sem somar o índice.
+    assert por_janela == (
+        "as sementes do manifesto em toda janela, de validacao e de teste, sem somar o indice da janela"
     )
 
 
@@ -80,7 +92,9 @@ def test_fixa_o_fator_do_provento():
     eventos = MANIFESTO["eventos"]
     assert eventos["fator_provento"] == "1 - valor / fechamento com"
     assert eventos["soma_por_data"] == "com"
-    assert eventos["jcp"] == "bruto"
+    assert eventos["jcp"] == "liquido"  # G11 (13/11/2026, pacote 16)
+    assert eventos["jcp_fator"] == 0.85
+    assert "9.249/1995" in eventos["jcp_fonte"] and "15%" in eventos["jcp_fonte"]
     assert eventos["classe_provento"] == "ON se o codigo termina em 3; PN se em 4"
 
 

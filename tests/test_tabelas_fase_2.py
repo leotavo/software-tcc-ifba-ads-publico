@@ -340,14 +340,19 @@ def test_previsoes_dos_quatro_na_ordem_do_manifesto_e_com_o_mesmo_aquecimento(mo
         previsoes_de_teste_dos_modelos("painel", dict(reversed(escolhas.items())), VALORES, {})
 
 
-def _deslocado(modelo, janelas=("J00", "J01"), ativos=("LREN3",), certos=lambda k: 5 + k % 3):
-    """Previsões de um modelo com sementes como no fluxo real: execução k usa k + índice da janela (A1)."""
+def _deslocado(modelo, janelas=("J00", "J01"), ativos=("LREN3",), certos=lambda k: 5 + k % 3, deslocadas=False):
+    """Previsões de um modelo com sementes como no fluxo real (`sementes_do_corte`: desde o pacote 16, a execução k usa
+    a semente k em toda janela, G1). Com `deslocadas`, a regra até a -v1 (k + índice da janela, A1): a medida segue
+    agrupando pela semente do manifesto, e a conferência das sementes passa a recusar."""
     from avaliacao.modelos import sementes_do_corte
 
     partes = []
     for janela in janelas:
         indice = int(janela[1:])
-        for k, semente in zip(VALORES["sementes"]["modelos"], sementes_do_corte(modelo, VALORES, indice), strict=True):
+        sementes = sementes_do_corte(modelo, VALORES, indice)
+        if deslocadas:
+            sementes = [k + indice for k in VALORES["sementes"]["modelos"]]
+        for k, semente in zip(VALORES["sementes"]["modelos"], sementes, strict=True):
             for ativo in ativos:
                 partes.append(_bloco(modelo, janela, ativo, semente, certos(k), 7, semente_manifesto=k))
     return pd.concat(partes, ignore_index=True)
@@ -357,11 +362,13 @@ def _deslocado(modelo, janelas=("J00", "J01"), ativos=("LREN3",), certos=lambda 
 def test_a1_sementes_deslocadas_por_janela_agrupam_pela_do_manifesto():
     from avaliacao.medida import conferir_sementes_do_teste, contagens_por_semente
 
-    previsoes = _deslocado("arvore", ativos=("LREN3", "PETR4"))
+    previsoes = _deslocado("arvore", ativos=("LREN3", "PETR4"), deslocadas=True)
     linha = medida_do_modelo(previsoes, "estado_200")
     esperada = np.mean([(5 + k % 3) / 10 for k in VALORES["sementes"]["modelos"]])
     assert linha["ab_alta"] == pytest.approx(esperada) and linha["ativo_dias_alta"] == 80
-    conferir_sementes_do_teste(previsoes, VALORES)
+    with pytest.raises(ValueError, match="diferente da do manifesto"):  # G1 (pacote 16): a regra deslocada saiu
+        conferir_sementes_do_teste(previsoes, VALORES)
+    conferir_sementes_do_teste(_deslocado("arvore", ativos=("LREN3", "PETR4")), VALORES)
     por_ativo = tabela_por_ativo(previsoes, "estado_200").set_index("ativo")
     assert por_ativo.loc["PETR4", "ab_alta"] == pytest.approx(esperada)  # média das dez, não a primeira (M05)
     janelas = ab_por_janela(previsoes, "estado_200").set_index("janela")
@@ -386,6 +393,10 @@ def test_a1_conferencia_das_sementes_do_teste_contra_o_manifesto():
         conferir_sementes_do_teste(falta, VALORES)
     errado = previsoes.copy()
     errado.loc[errado["janela"] == "J01", "semente"] -= 1
+    with pytest.raises(ValueError, match="diferente da do manifesto"):
+        conferir_sementes_do_teste(errado, VALORES)
+    errado = previsoes.copy()
+    errado.loc[errado["janela"] == "J01", "semente"] += 1  # a regra até a -v1 (semente + índice): G1, pacote 16
     with pytest.raises(ValueError, match="diferente da do manifesto"):
         conferir_sementes_do_teste(errado, VALORES)
     logistica = _bloco("logistica", "J00", "LREN3", 3, 5, 5)

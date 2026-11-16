@@ -372,3 +372,84 @@ def test_pacote_15_registro_no_commit_para_com_execucoes_tsv_alterado(tmp_path):
     _git(tmp_path, "add", "execucoes.tsv")
     _git(tmp_path, "commit", "-q", "-m", "registro")
     registro_no_commit(tmp_path)
+
+
+@pytest.mark.rf("RF07", "RF12")
+def test_v2_montar_painel_arredonda_a_matriz_unica_antes_do_treino(monkeypatch):
+    # Pacote 16 (V2 e G9): a matriz de atributos do painel, a única que os quatro modelos (e a Fase 1) leem, sai com
+    # `[atributos] algarismos_significativos`; os preços, o rótulo e o estado ficam sem arredondar.
+    from avaliacao import execucao
+    from avaliacao.atributos import arredondar, calcular
+
+    datas = pd.bdate_range("2010-01-04", periods=320)
+    gerador = np.random.default_rng(3)
+    precos = {a: 20 * np.exp(np.cumsum(gerador.normal(0, 0.02, len(datas)))) for a in ("LREN3", "BOVA11")}
+    bruto = pd.concat(
+        [
+            pd.DataFrame({"ativo": a, "data": datas, "abertura": p, "maxima": p, "minima": p, "fechamento": p})
+            for a, p in precos.items()
+        ],
+        ignore_index=True,
+    )
+    monkeypatch.setattr(execucao.manifesto, "conferir_dados", lambda valores: None)
+    monkeypatch.setattr(execucao, "ler_zips", lambda *args, **kwargs: bruto)
+    monkeypatch.setattr(execucao, "conferir_regras", lambda *args: None)
+    monkeypatch.setattr(execucao, "_serie_ajustada", lambda b, ativo, v: b[b["ativo"] == ativo].reset_index(drop=True))
+    painel = execucao.montar_painel(VALORES)
+    sem = calcular(painel[["ativo", "data", "abertura", "fechamento"]], VALORES["atributos"])
+    pd.testing.assert_frame_equal(painel[ATRIBUTOS], arredondar(sem[ATRIBUTOS], 12), check_exact=True)
+    assert (painel[ATRIBUTOS].fillna(0) != sem[ATRIBUTOS].fillna(0)).any().any()
+    assert painel["aquecimento"].dtype == bool and painel["aquecimento"].tolist() == sem["aquecimento"].tolist()
+    assert painel["fechamento"].tolist() == precos["LREN3"].tolist()
+    # Crítica do pacote 16, A5 (R05): os algarismos vêm do manifesto, não de um 12 fixo no código.
+    onze = {**VALORES, "atributos": {**VALORES["atributos"], "algarismos_significativos": 11}}
+    com_onze = execucao.montar_painel(onze)
+    pd.testing.assert_frame_equal(com_onze[ATRIBUTOS], arredondar(sem[ATRIBUTOS], 11), check_exact=True)
+    assert (com_onze[ATRIBUTOS].fillna(0) != painel[ATRIBUTOS].fillna(0)).any().any()
+
+
+@pytest.mark.rf("RF13", "RNF1")
+def test_a1_estabilidade_do_gb_perturba_os_atributos_crus_e_so_entao_arredonda(monkeypatch):
+    # Crítica do pacote 16, A1 (decisão do autor de 14/11/2026, alternativa X do painel 94): a perturbação de 1e-14
+    # entra nos atributos sem arredondamento (recalculados dos preços do painel) e só depois vem o arredondamento do
+    # manifesto; perturbar o painel já arredondado e arredondar de novo mediria zero. Conta células e previsões.
+    from avaliacao import execucao
+    from avaliacao.atributos import arredondar, calcular
+
+    datas = pd.bdate_range("2010-01-04", periods=700)
+    gerador = np.random.default_rng(5)
+    painel = pd.concat(
+        [
+            pd.DataFrame({"ativo": a, "data": datas, "abertura": 1.0, "fechamento": 20 * np.exp(np.cumsum(r))})
+            for a, r in (("LREN3", gerador.normal(0, 0.02, 700)), ("PETR4", gerador.normal(0, 0.02, 700)))
+        ],
+        ignore_index=True,
+    )
+    crus = calcular(painel, VALORES["atributos"])
+    painel[ATRIBUTOS] = arredondar(crus[ATRIBUTOS], 12)  # como `montar_painel` entrega
+    recebidos = []
+
+    def validacoes(alterado, valores, modelos):
+        recebidos.append(alterado[ATRIBUTOS].copy())
+        previsao = (alterado[ATRIBUTOS[0]].fillna(0) > 0).astype(int)  # previsão que lê a matriz recebida
+        return pd.DataFrame({"previsao": previsao}), None, None
+
+    monkeypatch.setattr(execucao, "validacoes_dos_modelos", validacoes)
+    monkeypatch.setattr(execucao, "ab_das_validacoes", lambda p, *a: pd.DataFrame({"valor": [50], "ab": [0.5]}))
+    monkeypatch.setattr(execucao, "escolher", lambda medias, parametro, grade: 50)
+    tabela = execucao.estabilidade_da_escolha(painel, VALORES, "hist_gradient_boosting", perturbacoes=3)
+    pd.testing.assert_frame_equal(recebidos[0], painel[ATRIBUTOS])  # perturbação 0: a matriz do estudo
+    mudaram = []
+    for k in (1, 2, 3):
+        ruido = np.random.default_rng(k).uniform(-1, 1, size=(len(painel), len(ATRIBUTOS)))
+        esperado = arredondar(crus[ATRIBUTOS] * (1 + 1e-14 * ruido), 12)
+        np.testing.assert_array_equal(recebidos[k].to_numpy(), esperado.to_numpy())
+        diferentes = (recebidos[k].to_numpy() != painel[ATRIBUTOS].to_numpy()) & ~np.isnan(painel[ATRIBUTOS].to_numpy())
+        mudaram.append(int(diferentes.sum()))
+    assert all(n > 0 for n in mudaram)  # sobre o painel já arredondado, seriam zero
+    assert tabela["celulas_mudam"].tolist() == [0, *mudaram]
+    assert tabela["previsoes_mudam"].iloc[0] == 0 and (tabela["previsoes_mudam"] >= 0).all()
+    errado = painel.copy()
+    errado[ATRIBUTOS[0]] = errado[ATRIBUTOS[0]] + 1e-3  # matriz que não é a dos preços: para
+    with pytest.raises(ValueError, match="não é a dos preços"):
+        execucao.estabilidade_da_escolha(errado, VALORES, "hist_gradient_boosting", perturbacoes=1)

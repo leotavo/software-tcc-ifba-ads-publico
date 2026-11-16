@@ -92,9 +92,22 @@ def test_valor_fora_da_grade_ou_semente_trocada_para():
 @pytest.mark.rf("RF14")
 def test_sementes_da_validacao_e_de_cada_janela():
     assert sementes_do_corte("arvore", VALORES, None) == list(range(10))
-    assert sementes_do_corte("random_forest", VALORES, 3) == list(range(3, 13))  # semente + índice da janela
+    assert sementes_do_corte("random_forest", VALORES, 3) == list(range(10))  # G1: sem o índice da janela
+    assert sementes_do_corte("random_forest", VALORES, 21) == list(range(10))
     assert sementes_do_corte("logistica", VALORES, 3) == [None]
     assert sementes_do_corte("hist_gradient_boosting", VALORES, None) == [None]
+
+
+@pytest.mark.rf("RF14")
+def test_g1_regra_das_sementes_por_janela_vem_do_manifesto():
+    # Pacote 16: o código só executa a regra de `[sementes] por_janela` de 13/11; manifesto com a regra antiga
+    # (semente + índice) ou outro texto para a execução, em vez de rodar uma regra que o manifesto não diz.
+    antigo = {**VALORES, "sementes": {**VALORES["sementes"], "por_janela": "semente do manifesto + indice da janela"}}
+    with pytest.raises(ValueError, match="por_janela"):
+        sementes_do_corte("arvore", antigo, 3)
+    with pytest.raises(ValueError, match="por_janela"):
+        sementes_do_corte("arvore", antigo, None)
+    assert sementes_do_corte("logistica", antigo, 3) == [None]  # modelo sem semente não lê a regra
 
 
 @pytest.mark.rf("RF14", "RNF1")
@@ -219,13 +232,14 @@ def test_esquema_das_previsoes_dos_quatro_e_o_da_fase_1():
 
 
 @pytest.mark.rf("RF09", "RF14")
-def test_sementes_das_janelas_de_teste_somam_o_indice():
+def test_g1_sementes_0_a_9_em_toda_janela_de_teste():
     painel = _painel("2013-01-01", "2025-12-31", semente=5)
     previsoes, fora = previsoes_de_teste_do_modelo(painel, "arvore", 3, VALORES, {"x": "y"})
     assert list(fora) == [f"J{i:02d}" for i in range(22)]
     for indice, (janela, parte) in enumerate(previsoes.groupby("janela", sort=True)):
         assert janela == f"J{indice:02d}"
-        assert sorted(set(parte["semente"])) == list(range(indice, indice + 10))
+        assert sorted(set(parte["semente"])) == list(range(10))  # sem somar o índice (G1, pacote 16)
+        assert (parte["semente"] == parte["semente_manifesto"]).all()
 
 
 @pytest.mark.rf("RF11")

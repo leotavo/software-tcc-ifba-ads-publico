@@ -8,7 +8,9 @@ manifesto; estes testes cobrem o caminho da recoleta até esse SHA-256, com CSV 
 import hashlib
 import importlib.util
 import json
+import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -118,8 +120,9 @@ def test_lista_com_entrada_vazia_ou_que_nao_e_sha_para(tmp_path):
             reconstroi.ler_lista(caminho)
 
 
-def _cenario(tmp_path, recoleta, sha_no_manifesto=None):
-    """Pastas de um ensaio do comando: recoleta, listas, manifesto sintético e destino. Devolve os argumentos."""
+def _cenario(tmp_path, recoleta, sha_no_manifesto=None, nome_proventos="proventos_b3.csv"):
+    """Pastas de um ensaio do comando: recoleta, listas, manifesto sintético e destino. Devolve os argumentos. O
+    manifesto dá o nome de cada arquivo em `[dados]` (A2 da crítica do pacote 16), e o reconstrutor grava com ele."""
     eventos = b"emissora,label,lastDatePrior,factor\nAAAA,DESDOBRAMENTO,01/02/2015,400\n"
     pasta, listas, destino = tmp_path / "recoleta", tmp_path / "listas", tmp_path / "dados"
     pasta.mkdir(parents=True)
@@ -130,7 +133,8 @@ def _cenario(tmp_path, recoleta, sha_no_manifesto=None):
         (listas / nome).write_bytes("".join(sha + "\n" for sha in reconstroi.lista_de(conteudo)).encode("ascii"))
     sha_proventos = sha_no_manifesto or hashlib.sha256(REGISTRADO).hexdigest()
     (tmp_path / "manifesto.toml").write_text(
-        f'[dados.sha256]\n"proventos_b3.csv" = "{sha_proventos}"\n'
+        f'[dados]\nproventos = "{nome_proventos}"\nportal_eventos = "eventos_portal_b3.csv"\n'
+        f'[dados.sha256]\n"{nome_proventos}" = "{sha_proventos}"\n'
         f'"eventos_portal_b3.csv" = "{hashlib.sha256(eventos).hexdigest()}"\n',
         encoding="utf-8",
     )
@@ -151,6 +155,16 @@ def test_comando_grava_os_dois_arquivos_quando_o_sha_e_o_do_manifesto(tmp_path, 
     impresso = capsys.readouterr().out
     for valor in ("7,77", "0,11", "0,22", "0,50", "1,00"):  # o registro vai para o git: sem valor de provento
         assert valor not in registro and valor not in impresso
+
+
+@pytest.mark.rf("RF28")
+def test_a2_comando_grava_com_o_nome_que_o_manifesto_da(tmp_path):
+    # Crítica do pacote 16, A2 (decisão do autor de 14/11/2026, alternativa C): o manifesto da -v2 nomeia o arquivo
+    # reconstruído na ordem das listas, com a data da coleta no nome; o reconstrutor lê o nome de `[dados] proventos`.
+    argumentos, _, destino = _cenario(tmp_path, _recoleta(4, 3, 2, 1, 0), nome_proventos="proventos_b3-2026-11-14.csv")
+    assert reconstroi.main(argumentos) == 0
+    assert (destino / "proventos_b3-2026-11-14.csv").read_bytes() == REGISTRADO
+    assert not (destino / "proventos_b3.csv").exists()
 
 
 @pytest.mark.rf("RF28")
@@ -177,21 +191,36 @@ def test_comando_nao_troca_arquivo_de_dados_com_outros_bytes_sem_ordem(tmp_path)
 
 @pytest.mark.rf("RF28")
 def test_listas_versionadas_tem_1216_e_23_entradas_e_o_sha_vem_do_manifesto():
+    # Crítica do pacote 16, A2 (alternativa C): o manifesto da -v2 nomeia a coleta de 14/11 reconstruída na ordem das
+    # listas, com os bytes da -v1; os SHA-256 que ele dá são os da tag `manifesto-v3` para os arquivos de 10/10 e 07/11.
     assert len(reconstroi.ler_lista(COLETA / "linhas-proventos.sha256")) == 1216
     assert len(reconstroi.ler_lista(COLETA / "linhas-eventos.sha256")) == 23
-    registrados = manifesto.carregar()["dados"]["sha256"]
-    for nome in reconstroi.ARQUIVOS:
-        assert reconstroi.sha_do_manifesto(manifesto.CAMINHO, nome) == registrados[nome]
+    valores = manifesto.carregar()
+    assert valores["dados"]["proventos"] == "proventos_b3-2026-11-14.csv"
+    assert valores["dados"]["portal_eventos"] == "eventos_portal_b3-2026-11-14.csv"
+    for campo, _, _ in reconstroi.ARQUIVOS.values():
+        no_manifesto = valores["dados"][campo]
+        assert reconstroi.sha_do_manifesto(manifesto.CAMINHO, no_manifesto) == valores["dados"]["sha256"][no_manifesto]
+    feito = subprocess.run(
+        ["git", "-C", str(manifesto.RAIZ), "show", "manifesto-v3:manifesto.toml"], capture_output=True, check=False
+    )
+    if feito.returncode != 0:
+        pytest.skip("sem a tag manifesto-v3 neste clone")
+    v3 = tomllib.loads(feito.stdout.decode("utf-8"))["dados"]["sha256"]
+    for nome, (campo, _, _) in reconstroi.ARQUIVOS.items():
+        assert valores["dados"]["sha256"][valores["dados"][campo]] == v3[nome]  # mesmos bytes da -v1
 
 
 @pytest.mark.ouro
 @pytest.mark.rf("RF28")
 def test_listas_versionadas_sao_as_dos_arquivos_de_dados():
-    for nome, (lista, _) in reconstroi.ARQUIVOS.items():
-        caminho = manifesto.RAIZ / "dados" / nome
-        if not caminho.is_file():
-            pytest.skip(f"sem dados/{nome}")
-        assert reconstroi.lista_de(caminho.read_bytes()) == reconstroi.ler_lista(COLETA / lista)
+    valores = manifesto.carregar()
+    for nome, (campo, lista, _) in reconstroi.ARQUIVOS.items():
+        for arquivo in (nome, valores["dados"][campo]):  # o da -v1 e o que o manifesto atual nomeia (A2)
+            caminho = manifesto.RAIZ / "dados" / arquivo
+            if not caminho.is_file():
+                pytest.skip(f"sem dados/{arquivo}")
+            assert reconstroi.lista_de(caminho.read_bytes()) == reconstroi.ler_lista(COLETA / lista)
 
 
 @pytest.mark.rf("RF28", "RNF3")

@@ -36,9 +36,12 @@ import tomllib
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
-ARQUIVOS = {  # arquivo do manifesto -> (lista das linhas, colunas da chave)
-    "proventos_b3.csv": ("linhas-proventos.sha256", ("ticker", "lastDatePriorEx", "corporateAction")),
-    "eventos_portal_b3.csv": ("linhas-eventos.sha256", ("emissora", "lastDatePrior", "label")),
+# Arquivo da recoleta (o nome que os coletores gravam) -> (campo de `[dados]` com o nome no manifesto, lista das linhas,
+# colunas da chave). O nome de destino e o SHA-256 vêm do manifesto (crítica do pacote 16, A2, alternativa C): na -v2,
+# `proventos_b3-2026-11-14.csv` e `eventos_portal_b3-2026-11-14.csv`, com os bytes das listas.
+ARQUIVOS = {
+    "proventos_b3.csv": ("proventos", "linhas-proventos.sha256", ("ticker", "lastDatePriorEx", "corporateAction")),
+    "eventos_portal_b3.csv": ("portal_eventos", "linhas-eventos.sha256", ("emissora", "lastDatePrior", "label")),
 }
 SHA = re.compile(r"[0-9a-f]{64}")
 
@@ -113,9 +116,22 @@ def reconstruir(recoleta, lista, colunas):
     return Resultado(None if faltas else b"".join(partes), sobras, faltas, len(linhas))
 
 
-def sha_do_manifesto(caminho, nome):
+def nome_no_manifesto(caminho, campo):
+    """O nome do arquivo em `[dados] <campo>` do manifesto em `caminho` (A2 da crítica do pacote 16)."""
     with open(caminho, "rb") as f:
-        return tomllib.load(f)["dados"]["sha256"][nome]
+        dados = tomllib.load(f)["dados"]
+    if campo not in dados:
+        sys.exit(f"{caminho}: sem [dados] {campo}")
+    return dados[campo]
+
+
+def sha_do_manifesto(caminho, nome):
+    """SHA-256 de `nome` em `[dados.sha256]` do manifesto em `caminho`; para se o nome não estiver lá."""
+    with open(caminho, "rb") as f:
+        registrados = tomllib.load(f)["dados"]["sha256"]
+    if nome not in registrados:
+        sys.exit(f"{caminho}: sem {nome} em [dados.sha256]")
+    return registrados[nome]
 
 
 def _commit():
@@ -194,17 +210,18 @@ def main(argumentos=None):
     agora = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     texto = [f"reconstrução de {agora}", f"commit do software: {_commit()}", f"recoleta lida de: {opcoes.recoleta}"]
     prontos = {}
-    for nome, (lista, colunas) in ARQUIVOS.items():
+    for nome, (campo, lista, colunas) in ARQUIVOS.items():
         with open(os.path.join(opcoes.recoleta, nome), "rb") as f:
             recoleta = f.read()
-        esperado = sha_do_manifesto(opcoes.manifesto, nome)
+        destino = nome_no_manifesto(opcoes.manifesto, campo)
+        esperado = sha_do_manifesto(opcoes.manifesto, destino)
         registrada = ler_lista(os.path.join(opcoes.listas, lista))
-        prontos[nome], parte = conferir(nome, recoleta, registrada, esperado, colunas)
+        prontos[destino], parte = conferir(f"{nome} -> {destino}", recoleta, registrada, esperado, colunas)
         texto += parte
     confere = all(conteudo is not None for conteudo in prontos.values())
     if confere:
         texto.append("resultado: os dois arquivos saem com o SHA-256 do manifesto")
-        gravados = [_gravar(opcoes.destino, nome, prontos[nome], opcoes.sobrescrever) for nome in ARQUIVOS]
+        gravados = [_gravar(opcoes.destino, nome, conteudo, opcoes.sobrescrever) for nome, conteudo in prontos.items()]
         texto += [linha for _, linha in gravados]
         confere = all(no_lugar for no_lugar, _ in gravados)
     else:
