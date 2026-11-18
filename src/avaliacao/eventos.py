@@ -5,9 +5,13 @@ O fator de um evento multiplica a abertura e o fechamento de todo pregão até o
 com ele, de modo que o retorno entre dois pregões não carrega o salto do evento.
 """
 
+import hashlib
+import io
 from pathlib import Path
 
 import pandas as pd
+
+from avaliacao import manifesto
 
 TIPOS_CAPITAL = {"desdobramento", "grupamento", "bonificacao", "cisao"}  # cisão: fator do manifesto (pacote 6a)
 # Colunas que definem um grupo de linhas repetidas da coleta de proventos (crítica do 6a, A1): a data de aprovação
@@ -100,6 +104,60 @@ def fator_do_jcp(regras: dict) -> float:
     return fator
 
 
+def ler_coleta(caminho: Path) -> pd.DataFrame:
+    """A coleta do portal como texto, com o SHA-256 de cada linha física em `linha_sha256`, como nas listas de
+    `coleta/`.
+
+    Pacote 17 (V1b): é por esse SHA-256 que `correcoes-proventos.csv` e `divergencias-proventos.csv` apontam a linha do
+    portal, sem coluna de valor (com o documento público, a linha se recupera por enumeração do SHA-256; painel 97,
+    A5). Registro com quebra de linha dentro de um campo para a execução.
+    """
+    dados = caminho.read_bytes()
+    partes = dados.split(b"\n")
+    resto = partes.pop()
+    fisicas = [parte + b"\n" for parte in partes] + ([resto] if resto else [])
+    tabela = pd.read_csv(io.BytesIO(dados), dtype=str, keep_default_na=False)
+    if len(tabela) != len(fisicas) - 1:
+        raise ValueError(f"{caminho}: {len(tabela)} registros em {len(fisicas) - 1} linhas físicas")
+    tabela["linha_sha256"] = [hashlib.sha256(linha).hexdigest() for linha in fisicas[1:]]
+    return tabela
+
+
+def corrigir(
+    linhas: pd.DataFrame, caminho: Path, ativo: str = "", da_coleta: set | None = None, sha256: str | None = None
+) -> pd.DataFrame:
+    """V1b (pacote 17): a linha com decisão `corrige` em `correcoes-proventos.csv` passa a ter o valor do documento da
+    emissora ("vale o documento"); `confirma` não muda nada. Correção não conferida de uma destas linhas para a
+    execução.
+    O valor corrigido entra na unidade do portal (por ação, ou por lote de `quotedPerShares`). Painel 97, A4 (X de
+    J2): numa linha de JCP, a coluna `base` diz se o valor do documento é o bruto ou o líquido; `ja_liquido` marca as
+    corrigidas com o líquido, que não levam o `jcp_fator` de novo em `ler_proventos`."""
+    from avaliacao.cvm import decimal_br, ler_correcoes  # o módulo cvm importa este
+
+    correcoes = ler_correcoes(caminho, sha256)  # painel 97, A2
+    if da_coleta is not None:  # painel 97, A3 (X de J4): correção do ativo sem a sua linha na coleta lida para
+        faltam = correcoes[(correcoes["ativo"] == ativo) & ~correcoes["linha_sha256"].isin(da_coleta)]
+        if not faltam.empty:
+            pares = list(zip(faltam["data_com"], faltam["tipo"], strict=True))
+            raise RuntimeError(f"correções de {ativo} sem a sua linha na coleta lida: {pares}")
+    daqui = correcoes[correcoes["linha_sha256"].isin(linhas["linha_sha256"])]
+    if (daqui["conferido"] != "sim").any():
+        nao = daqui[daqui["conferido"] != "sim"]
+        pares = list(zip(nao["ativo"], nao["data_com"], strict=True))
+        raise RuntimeError(f"correções de provento não conferidas: {pares}")
+    trocas = daqui[daqui["decisao"] == "corrige"]
+    novos = {
+        s: format(decimal_br(v), "f").replace(".", ",")
+        for s, v in zip(trocas["linha_sha256"], trocas["valor_documento"], strict=True)
+    }
+    liquidas = set(trocas.loc[trocas["base"] == "liquido", "linha_sha256"])
+    linhas = linhas.copy()
+    trocar = linhas["linha_sha256"].isin(novos)
+    linhas.loc[trocar, "valueCash"] = linhas.loc[trocar, "linha_sha256"].map(novos)
+    linhas["ja_liquido"] = linhas["linha_sha256"].isin(liquidas)
+    return linhas
+
+
 def ler_proventos(caminho: Path, ativo: str, regras: dict | None = None) -> pd.DataFrame:
     """Proventos em dinheiro da classe do ativo, somados por último dia "com"; valor por ação.
 
@@ -110,14 +168,17 @@ def ler_proventos(caminho: Path, ativo: str, regras: dict | None = None) -> pd.D
     Com `regras` (a seção `[eventos]` do manifesto, pacote 6a): o JCP segue `jcp` (pacote 16, G11): "liquido" multiplica
     o valor de cada linha `JRS CAP PROPRIO` por `jcp_fator` antes da soma por data; "bruto" deixa como vem; outro valor,
     ou fator fora de (0, 1), para a execução. Sem `regras` (só os testes de unidade), os valores vêm como no portal.
+    Com `regras` e `correcoes` (pacote 17, V1b), a linha corrigida em `correcoes-proventos.csv` usa o valor do
+    documento da emissora antes da soma (`corrigir`).
     Tipo fora de `tipos_provento` para a execução; a
     coluna `listado` marca as datas com tipo de `tipos_listados`; um grupo de linhas idênticas soma tudo se está em
     `repetidos_somam`, conta uma vez se está em `repetidos_unicos` e, fora das duas listas, marca a data em
     `repetido_pendente` (o `fatores` para a execução se a data cai dentro da série). Grupo = mesmas colunas de
     `CHAVE_GRUPO`, qualquer que seja o resto da linha.
     """
-    bruto = pd.read_csv(caminho, dtype=str, keep_default_na=False)
+    bruto = ler_coleta(caminho)
     linhas = bruto[(bruto["ticker"] == ativo) & (bruto["typeStock"] == classe(ativo))]
+    da_coleta = set(linhas["linha_sha256"])  # antes da retirada dos repetidos (painel 97, A3)
     if linhas.empty:
         raise ValueError(f"{caminho}: nenhum provento de {ativo} na classe {classe(ativo)}")
     pendente = pd.Series(False, index=linhas.index)
@@ -132,9 +193,20 @@ def ler_proventos(caminho: Path, ativo: str, regras: dict | None = None) -> pd.D
         sobra = repetida & unicos & linhas.duplicated(CHAVE_GRUPO, keep="first")
         pendente = repetida & ~unicos & ~somam
         linhas, pendente = linhas[~sobra], pendente[~sobra]
+    if regras is not None and regras.get("correcoes"):
+        linhas = corrigir(
+            linhas, manifesto.RAIZ / regras["correcoes"], ativo, da_coleta, regras.get("correcoes_sha256")
+        )
     valor = linhas["valueCash"].str.replace(",", ".").astype(float) / linhas["quotedPerShares"].astype(int)
     if regras is not None:
-        valor = valor.where(linhas["corporateAction"] != JCP, valor * fator_do_jcp(regras))
+        fator = fator_do_jcp(regras)
+        jcp = linhas["corporateAction"] == JCP
+        # Painel 97, A4: o JCP corrigido com o líquido do documento já está na base líquida (não leva o fator de novo);
+        # com `jcp = "bruto"`, volta ao bruto (÷ `jcp_fator`).
+        ja_liquido = linhas["ja_liquido"] if "ja_liquido" in linhas else pd.Series(False, index=linhas.index)
+        valor = valor.where(~jcp | ja_liquido, valor * fator)
+        if fator == 1.0:
+            valor = valor.where(~(jcp & ja_liquido), valor / regras["jcp_fator"])
     listados = set(regras["tipos_listados"]) if regras is not None else set()
     proventos = pd.DataFrame(
         {

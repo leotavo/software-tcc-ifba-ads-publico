@@ -14,3 +14,7 @@ congelada/** -text
 
 # Tabela de fatores (V3, pacote 18): bytes fixos pelo SHA-256 de [dados] fatores_sha256 (crítica do pacote 18, A4-B).
 fatores.csv -text
+
+# Segunda fonte de proventos (pacote 17, V1b): lidos pela execução, mesmos bytes em qualquer máquina.
+correcoes-proventos.csv -text
+cruzamento-proventos.csv -text

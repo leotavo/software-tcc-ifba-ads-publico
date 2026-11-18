@@ -53,7 +53,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from avaliacao import centragem, congelada, desfecho, fatores, intervalo, manifesto, obtencao, sensibilidade
+from avaliacao import centragem, congelada, cvm, desfecho, fatores, intervalo, manifesto, obtencao, sensibilidade
+from avaliacao.cvm import conferir_segunda_fonte, divergencias_da_execucao
 from avaliacao.dados import conferir, ler_zips
 from avaliacao.execucao import (
     ATIVO,
@@ -119,10 +120,12 @@ FORA_FASE_2 = [
     "teste de estabilidade (pacote 12), T9 e reprodução (pacote 13)",
     "verificações das regras de estado de 100 e 250 e dos blocos de 20 (pacote 14), sobre estas mesmas previsões",
     "tabelas em .tex (Fase 3)",
-    "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
+    "segunda fonte de proventos (RF04, pacote 17): as linhas sem documento selecionado no IPE ficam com o valor"
+    " do portal, sem segunda fonte; contadas no relatório e listadas em cruzamento-proventos.csv",
 ]
 FORA_FASE_3 = [
-    "segunda fonte de proventos (RF04): limitação declarada (ADR-0014 do repositório do texto)",
+    "segunda fonte de proventos (RF04, pacote 17): as linhas sem documento selecionado no IPE ficam com o valor"
+    " do portal, sem segunda fonte; contadas no relatório e listadas em cruzamento-proventos.csv",
 ]
 COLUNAS_RETIRADAS_MD = [
     "modelo",
@@ -235,11 +238,19 @@ def selecao_da_fase_1(valores: dict, pasta) -> tuple:
     return validacao, aquecimento, C, C_tipos, selecao, selecao_sha256, tipos
 
 
+def _conferir_v1b(valores: dict) -> dict[str, int]:
+    """A regra V1b cumprida (pacote 17, §5) antes de qualquer cálculo de uma execução registrada: a Fase 1, a seleção da
+    Fase 2 (painel 97, A3) e a etapa A."""
+    proventos = manifesto.pasta_dados(valores) / valores["dados"]["proventos"]
+    return conferir_segunda_fonte(valores, manifesto.RAIZ, proventos)
+
+
 def fase_1(ate_selecao: bool) -> None:
     comando = "python -m avaliacao --fase 1" + (" --ate-selecao" if ate_selecao else "")
     commit = commit_limpo()
     tag = None if ate_selecao else conferir_tag_do_manifesto(TAG_MANIFESTO)  # antes de qualquer cálculo
     valores = manifesto.carregar()
+    _conferir_v1b(valores)  # painel 97, A3 (X de J4): a Fase 1 também registra e lê os proventos com as correções
     inicio = datetime.now().astimezone()
     pasta = _pasta_parcial(SAIDAS / f"fase1-{inicio:%Y%m%dT%H%M%S}-{commit}")
     estado = colunas_estado(valores)[0]
@@ -413,6 +424,8 @@ def etapa_a_fase_2(
     antes do registro; devolve a pasta final.
     """
     estado = colunas_estado(valores)[0]
+    proventos_do_manifesto = manifesto.pasta_dados(valores) / valores["dados"]["proventos"]
+    segunda_fonte = conferir_segunda_fonte(valores, manifesto.RAIZ, proventos_do_manifesto)  # pacote 17, V1b (§5)
     validacao, aquecimento, contagem, painel_cortado = ensaio_validacao_dos_modelos(valores)
     validacao.to_csv(pasta / "previsoes-validacao.csv", index=False, lineterminator="\n")
     contagem.to_csv(pasta / "contagem-por-ativo.csv", index=False, lineterminator="\n")
@@ -433,6 +446,9 @@ def etapa_a_fase_2(
     saltos.to_csv(pasta / "saltos-marcados.csv", index=False, lineterminator="\n", date_format="%Y-%m-%d")
     listados = proventos_listados(painel, valores)  # crítica do pacote 9, A4: prometida pelo manifesto
     listados.to_csv(pasta / "proventos-listados.csv", index=False, lineterminator="\n")
+    # Pacote 17 (V1b, §6): com o valor do portal; fora da tag, que leva só os arquivos de DA_ETAPA_A
+    divergencias = divergencias_da_execucao(valores, manifesto.RAIZ, proventos_do_manifesto)
+    divergencias.to_csv(pasta / "divergencias-proventos.csv", index=False, lineterminator="\n")
     refs = referencias_do_ajuste(valores)
     teste, aquecimento_teste = previsoes_de_teste_dos_modelos(painel, escolhas, valores, refs)
     conferir_sementes_do_teste(teste, valores)  # crítica do pacote 9, A1
@@ -453,6 +469,7 @@ def etapa_a_fase_2(
         "escolhas": {modelo: repr(valor) for modelo, valor in escolhas.items()},
         "parametros": {modelo: _parametro_escolhido(selecao, modelo) for modelo in escolhas},
         "aquecimento": aquecimento_todo,
+        "segunda_fonte": segunda_fonte,
         **refs,
         "maquina": _maquina(),
         "versoes": versoes(),
@@ -651,6 +668,7 @@ def etapa_b_fase_2(
             "saltos_marcados": len(saltos),
             "listados": len(listados),
             "listados_md": _listados_sem_valor(listados),
+            "segunda_fonte_md": _segunda_fonte_md(resumo.get("segunda_fonte"), valores),
             "aquecimento": resumo["aquecimento"],
             "fora": FORA_FASE_3 if fase == 3 else FORA_FASE_2,
             "vieses": VIESES_NAO_TESTADOS,
@@ -674,6 +692,70 @@ def etapa_b_fase_2(
         print(extras["sensibilidade_saida"])
     print(f"em {_relativo(saida)}")
     return saida
+
+
+def _segunda_fonte_md(contagem: dict | None, valores: dict) -> str:
+    """As contagens da regra V1b (pacote 17, §6) no relatório; uma etapa A de antes do pacote 17 não as tem."""
+    if contagem is None:
+        return "A etapa A é de antes do pacote 17: sem cruzamento com a segunda fonte."
+    distintas = contagem.get("linhas_distintas", contagem["linhas"])
+    return (
+        f"Linhas do portal no universo da regra: {contagem['linhas']} físicas, {distintas} distintas (as idênticas "
+        "byte a byte são uma linha do cruzamento). Por linha distinta: conferem com o documento da emissora no IPE da "
+        f"CVM: {contagem['confere']}; divergem: {contagem['diverge']}; sem texto: {contagem['sem_texto']}; sem "
+        f"documento selecionado: {contagem['sem_documento']}. Conferidas à mão (vale o documento): "
+        f"{contagem['corrigidas']} corrigidas e {contagem['confirmadas']} confirmadas"
+        + (
+            f"; {contagem['sem_valor']} sem o valor em nenhum documento da busca (ficam com o valor do portal)"
+            if "sem_valor" in contagem
+            else ""
+        )
+        + f" em `{valores['eventos']['correcoes']}`. Linha a linha em "
+        f"`{valores['cvm']['cruzamento']}`; as que não conferem, com o valor do portal, em "
+        "`divergencias-proventos.csv` da etapa A (fora da *tag*)." + _estratos_e_acaso(contagem)
+    )
+
+
+LEITURA_DO_ACASO = (
+    "As medidas de acaso só se relatam, por estrato, sem limiar: são indicador de especificidade, não taxa de erro"
+    " (tabelas de histórico, ON e PN e parcelas põem números vizinhos legítimos nos documentos; regra V1b, §5b)"
+)
+
+
+def _estratos_e_acaso(contagem: dict) -> str:
+    """Estratos por degrau, "desceu do aviso" e medidas de acaso do painel 96, quando o cruzamento as tem; por estrato e
+    com a frase de leitura da regra §5b (painel 97, A6)."""
+    partes = []
+    if contagem.get("por_degrau"):
+        degraus = sorted(contagem["por_degrau"].items())
+        partes.append("Conferem por degrau: " + "; ".join(f"{d}: {n}" for d, n in degraus))
+    if "desceu_do_aviso" in contagem:
+        partes.append(
+            f"Das que conferem depois do degrau 1, {contagem['desceu_do_aviso']} tinham aviso na janela que não"
+            " conferiu (desceram do aviso; não vão à conferência manual)"
+        )
+    for coluna, frase in (
+        ("acaso_vizinho", "o valor com uma unidade a mais ou a menos na última casa também confere"),
+        ("acaso_anterior", "o valor confere nos documentos do anúncio anterior da emissora"),
+    ):
+        if contagem.get(f"{coluna}_medidas"):
+            partes.append(f"Acaso: {frase} em {contagem[f'{coluna}_sim']} de {contagem[f'{coluna}_medidas']} linhas")
+    if contagem.get("acaso_por_estrato"):
+        rotulo = {"1": "degrau 1", "2": "degrau 2"}
+        estratos = [
+            f"{rotulo.get(nome, nome)}: vizinho {m['vizinho'][0]} de {m['vizinho'][1]}, anterior {m['anterior'][0]} de"
+            f" {m['anterior'][1]}"
+            for nome, m in contagem["acaso_por_estrato"].items()
+        ]
+        partes.append("Acaso por estrato: " + "; ".join(estratos))
+    if "acaso_anterior_repete" in contagem:
+        partes.append(
+            f"O próprio portal repete o valor do anúncio anterior em {contagem['acaso_anterior_repete']} linhas (fora"
+            " da medida)"
+        )
+    if contagem.get("acaso_vizinho_medidas") or contagem.get("acaso_anterior_medidas"):
+        partes.append(LEITURA_DO_ACASO)
+    return "".join(f" {p}." for p in partes)
 
 
 def _listados_sem_valor(listados: pd.DataFrame) -> str:
@@ -905,6 +987,8 @@ def congelar(pasta: Path, repetida: Path) -> None:
     quatro linhas (ADR-0015: o registro entra antes da *tag*); *commit* completo na mensagem.
     """
     commit_limpo()  # a pasta da tag entra num commit só dela
+    if not manifesto.carregar()["eventos"].get("correcoes_sha256"):  # painel 97, A2 (X de J2)
+        raise RuntimeError("[eventos] correcoes_sha256 ausente: a tag leva as correções da V1b presas no manifesto")
     pasta, repetida = Path(pasta).resolve(), Path(repetida).resolve()
     if pasta == repetida:
         raise RuntimeError(f"{pasta.name}: a repetição tem de ser outra execução, em outra pasta")
@@ -960,6 +1044,7 @@ def selecao_da_fase_2() -> None:
     comando = "python -m avaliacao --fase 2 --ate-selecao"
     commit = commit_limpo()
     valores = manifesto.carregar()
+    _conferir_v1b(valores)  # painel 97, A3 (X de J4): antes da seleção da Fase 1 e dos modelos
     inicio = datetime.now().astimezone()
     pasta = _pasta_parcial(SAIDAS / f"fase2-{inicio:%Y%m%dT%H%M%S}-{commit}")
     estado = colunas_estado(valores)[0]
@@ -995,7 +1080,7 @@ def selecao_da_fase_2() -> None:
 
 COMANDO_HISTORIA_6 = "python -m avaliacao --historia-6"
 COLETA_PADRAO = Path("<padrao>")  # `--coletar` sem PASTA: dados/recoleta-<hoje>
-OPCOES_AVULSAS = ("comparar", "congelar", "baixar", "coletar", "fatores", "historia-6")
+OPCOES_AVULSAS = ("comparar", "congelar", "baixar", "coletar", "fatores", "historia-6", "cvm")
 REFEITOS_DA_ETAPA_A = ("previsoes-teste.csv", "previsoes-linha-de-base.csv")  # o rótulo volta nestas duas
 COPIADOS_DA_TAG = ("etapa-a.json", "selecao.csv")  # escolha e resumo da etapa A, como a tag os leva
 
@@ -1013,6 +1098,54 @@ def coletar(saida: Path | None, consultar: bool = True) -> None:
         saida = manifesto.pasta_dados(valores) / f"recoleta-{datetime.now():%Y-%m-%d}"
     for nome, como in obtencao.coletar_portal(valores, Path(saida).resolve(), consultar).items():
         print(f"{nome}: {como}")
+
+
+def segunda_fonte(consultar: bool = True) -> dict[str, int]:
+    """`--cvm` (pacote 17, RF04; V1a e V1b): a segunda fonte de proventos.
+
+    Baixa (com `consultar`) o índice IPE de `[cvm] anos_indice` e os documentos das emissoras que a regra V1b procura
+    para alguma linha do universo, em `dados/<[cvm] pasta>/` (fora do git); extrai o texto, cruza com a coleta do
+    portal do manifesto e grava `[cvm] cruzamento` (versionado, sem coluna de valor; com o documento público, a linha
+    do portal se recupera por enumeração, painel 97, A5: todas as linhas, com o documento que conferiu cada uma).
+    Não é execução registrada.
+    A coleta de proventos tem de ter os bytes do manifesto: o SHA-256 de cada linha é a chave dos dois arquivos.
+    """
+    valores = manifesto.carregar()
+    regra = valores["cvm"]
+    pasta = manifesto.pasta_dados(valores) / regra["pasta"]
+    caminho_proventos = manifesto.pasta_dados(valores) / valores["dados"]["proventos"]
+    if manifesto.sha256(caminho_proventos) != valores["dados"]["sha256"][valores["dados"]["proventos"]]:
+        raise RuntimeError(f"{caminho_proventos}: bytes diferentes dos do manifesto")
+    if consultar:
+        cvm.baixar_indices(valores, pasta, obtencao._abrir)
+    for ano in range(regra["anos_indice"][0], regra["anos_indice"][1] + 1):
+        arquivo = pasta / regra["indice"].format(ano=ano)
+        print(f"{arquivo.name}: {manifesto.sha256(arquivo)}")
+    indice = cvm.ler_indices(pasta, regra)
+    linhas = cvm.universo(caminho_proventos, valores)
+    procurados = {}
+    for linha in linhas.itertuples(index=False):
+        docs = pd.concat(cvm.candidatos_da_linha(indice, linha, regra))
+        for protocolo, versao, endereco in zip(docs["protocolo"], docs["versao"], docs["Link_Download"], strict=True):
+            procurados[cvm.nome_do_documento(protocolo, versao)] = endereco
+    documentos = pasta / "documentos"
+    documentos.mkdir(parents=True, exist_ok=True)
+    falhas = []
+    for nome, endereco in sorted(procurados.items()):
+        destino = documentos / nome
+        if not destino.exists() and consultar:
+            if not cvm.baixar_documento(endereco, destino, obtencao._abrir, regra["tentativas"], regra["espera_s"]):
+                falhas.append(nome)
+    textos = {nome: cvm.texto(documentos / nome) if (documentos / nome).exists() else None for nome in procurados}
+    resultado = cvm.cruzar(linhas, indice, textos, regra)
+    resultado.to_csv(manifesto.RAIZ / regra["cruzamento"], index=False, lineterminator="\n")
+    # Painel 97, A2 (X de J2): as duas chaves de [cvm] que prendem o cruzamento e os parâmetros com que ele saiu.
+    print(f"cruzamento_sha256 = {manifesto.sha256(manifesto.RAIZ / regra['cruzamento'])}")
+    print(f"regra_sha256 = {cvm.regra_sha256(regra)}")
+    contagem = {"linhas": len(resultado), **resultado["situacao"].value_counts().to_dict()}
+    print(f"documentos procurados: {len(procurados)}; sem o arquivo depois das tentativas: {len(falhas)}")
+    print(f"situações (regra V1b): {contagem}; em {regra['cruzamento']}")
+    return contagem
 
 
 def conferir_fatores() -> pd.DataFrame:
@@ -1185,6 +1318,9 @@ def main(argumentos: list[str] | None = None) -> None:
     )
     parser.add_argument("--fatores", action="store_true", help="confere a coleta em dados/ pela tabela de fatores (V3)")
     parser.add_argument(
+        "--cvm", action="store_true", help="segunda fonte de proventos: IPE da CVM e divergencias-proventos.csv (RF04)"
+    )
+    parser.add_argument(
         "--historia-6",
         nargs="?",
         const=PASTA_DA_TAG,
@@ -1193,8 +1329,8 @@ def main(argumentos: list[str] | None = None) -> None:
         help="recoloca o rótulo nas previsões da tag (padrão: congelada/) e refaz só a etapa B (história 6)",
     )
     lidos = parser.parse_args(argumentos)
-    if lidos.sem_rede and lidos.coletar is None:
-        parser.error("--sem-rede só vale com --coletar")
+    if lidos.sem_rede and lidos.coletar is None and not lidos.cvm:
+        parser.error("--sem-rede só vale com --coletar ou --cvm")
     marcados = {
         "comparar": lidos.comparar is not None,
         "congelar": lidos.congelar is not None,
@@ -1202,6 +1338,7 @@ def main(argumentos: list[str] | None = None) -> None:
         "coletar": lidos.coletar is not None,
         "fatores": lidos.fatores,
         "historia_6": lidos.historia_6 is not None,
+        "cvm": lidos.cvm,
     }
     avulsos = [opcao for opcao, marcado in marcados.items() if marcado]
     if avulsos:
@@ -1217,6 +1354,8 @@ def main(argumentos: list[str] | None = None) -> None:
             coletar(None if lidos.coletar == COLETA_PADRAO else lidos.coletar, consultar=not lidos.sem_rede)
         elif lidos.fatores:
             conferir_fatores()
+        elif lidos.cvm:
+            segunda_fonte(consultar=not lidos.sem_rede)
         else:
             historia_6(lidos.historia_6)
         return

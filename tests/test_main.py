@@ -18,6 +18,8 @@ from avaliacao.execucao import ler_mensagem_da_tag, ler_mensagem_da_tag_dos_mode
 
 C_CERTO = 0.1  # média simples da AB global; o máximo dos anos daria 1,0 e a média dos tipos de dia, 0,01
 
+CONTAGEM_V1B = ("linhas", "confere", "diverge", "sem_texto", "sem_documento", "corrigidas", "confirmadas")
+
 
 @pytest.fixture
 def espioes(tmp_path, monkeypatch):
@@ -55,6 +57,7 @@ def espioes(tmp_path, monkeypatch):
 
     monkeypatch.setattr(comando, "commit_limpo", lambda: "abc1234")
     monkeypatch.setattr(comando, "conferir_tag_do_manifesto", conferir_tag)
+    monkeypatch.setattr(comando, "conferir_segunda_fonte", lambda v, r, c: dict.fromkeys(CONTAGEM_V1B, 0))  # A3
     monkeypatch.setattr(comando, "ensaio_validacao", ensaio)
     monkeypatch.setattr(comando, "montar_painel", painel)
     monkeypatch.setattr(comando, "marcar_saltos", saltos)
@@ -150,6 +153,7 @@ def espioes_fase_2(tmp_path, monkeypatch):
 
     monkeypatch.setattr(comando, "commit_limpo", lambda: "abc1234")
     monkeypatch.setattr(comando, "ensaio_validacao_dos_modelos", ensaio)
+    monkeypatch.setattr(comando, "conferir_segunda_fonte", lambda v, r, c: dict.fromkeys(CONTAGEM_V1B, 0))  # pacote 17
     monkeypatch.setattr(comando, "ensaio_validacao", ensaio_fase_1)
     monkeypatch.setattr(comando, "estabilidade_da_escolha", estabilidade)
     monkeypatch.setattr(comando, "sha256_dos_atributos", lambda painel, valores: "a" * 64)
@@ -308,6 +312,8 @@ def fase_2_registrada(espioes_fase_2, monkeypatch, tmp_path):
     monkeypatch.setattr(comando, "montar_painel", painel)
     monkeypatch.setattr(comando, "marcar_saltos", lambda p, v: chamadas.append("saltos") or pd.DataFrame({"x": []}))
     monkeypatch.setattr(comando, "proventos_listados", listados)
+    monkeypatch.setattr(comando, "conferir_segunda_fonte", lambda v, r, c: dict.fromkeys(CONTAGEM_V1B, 0))  # pacote 17
+    monkeypatch.setattr(comando, "divergencias_da_execucao", lambda v, r, c: pd.DataFrame({"x": []}))
     monkeypatch.setattr(comando, "referencias_do_ajuste", lambda v: {"eventos_sha256": "e", "proventos_sha256": "p"})
     monkeypatch.setattr(comando, "previsoes_de_teste_dos_modelos", teste)
     monkeypatch.setattr(comando, "previsoes_da_linha_de_base", base)
@@ -338,6 +344,7 @@ def test_pacote_9_fase_2_completa_registra_a_etapa_a_antes_da_etapa_b(fase_2_reg
         "ab-validacao-por-semente.csv",
         "saltos-marcados.csv",
         "proventos-listados.csv",
+        "divergencias-proventos.csv",  # pacote 17 (V1b, §6): fora da tag
         "previsoes-teste.csv",
         "previsoes-linha-de-base.csv",
         "etapa-a.json",
@@ -1188,8 +1195,25 @@ def _registro_renomeado(registros, de: str, para: str) -> None:
         linha["saida"] = linha["saida"].replace(f"/{de}/", f"/{para}/")
 
 
+def _manifesto_com_a_chave_das_correcoes(monkeypatch):
+    """Painel 97, A2: `[eventos] correcoes_sha256` só entra no manifesto depois da última linha conferida; os testes do
+    `--congelar` e da história 6 usam o SHA-256 real de `correcoes-proventos.csv`."""
+    import hashlib
+
+    carregar = comando.manifesto.carregar
+
+    def com_a_chave():
+        valores = carregar()
+        caminho = comando.manifesto.RAIZ / valores["eventos"]["correcoes"]
+        valores["eventos"].setdefault("correcoes_sha256", hashlib.sha256(caminho.read_bytes()).hexdigest())
+        return valores
+
+    monkeypatch.setattr(comando.manifesto, "carregar", com_a_chave)
+
+
 @pytest.fixture
 def congelada_registrada(fase_2_registrada, monkeypatch):
+    _manifesto_com_a_chave_das_correcoes(monkeypatch)
     _fase_3_pequena(monkeypatch)
     _, registros, saida = fase_2_registrada
     linhas = len(registros)
@@ -1342,6 +1366,7 @@ def test_pacote_15_congelar_confere_o_registro_e_grava_a_tag_sem_rotulo(
     relatorio = (destino / "medida" / "relatorio-execucao.md").read_bytes()  # A4: o relatório vai
     assert relatorio == (primeira / "medida" / "relatorio-execucao.md").read_bytes()
     assert not (destino / "saltos-marcados.csv").exists() and not (destino / "proventos-listados.csv").exists()
+    assert not (destino / "divergencias-proventos.csv").exists()  # pacote 17 (V1b, §6; painel 97, A9: M11)
     assert (destino / "medida" / "tabela-medida.tex").read_bytes() == (
         primeira / "medida" / "tabela-medida.tex"
     ).read_bytes()
@@ -1630,6 +1655,8 @@ def test_pacote_18_historia_6_confere_os_listados_pela_forma_arredondada_e_grava
     proventos = comando.manifesto.carregar()["dados"]["proventos"]
     lidos[proventos] = "0" * 64  # a coleta com outros bytes, aceita pela tabela (montar_painel trocado aqui)
     monkeypatch.setattr(comando, "proventos_listados", _listados(np.nextafter(0.1, 1.0)))
+    monkeypatch.setattr(comando, "conferir_segunda_fonte", lambda v, r, c: dict.fromkeys(CONTAGEM_V1B, 0))  # pacote 17
+    monkeypatch.setattr(comando, "divergencias_da_execucao", lambda v, r, c: pd.DataFrame({"x": []}))
     comando.main(["--historia-6", str(destino)])
     (pasta,) = saida_fase_2.parent.glob("historia6-2*")
     lida = (pasta / "coleta-lida.txt").read_text("utf-8")
@@ -1646,6 +1673,8 @@ def test_pacote_18_historia_6_para_com_tipo_listado_trocado_e_sem_o_campo_confer
 
     destino, _, _, _, _, _, _ = _tag_gravada(congelada_registrada, fase_2_registrada, monkeypatch, tmp_path)
     monkeypatch.setattr(comando, "proventos_listados", _listados(0.1, "REST CAP DIN"))
+    monkeypatch.setattr(comando, "conferir_segunda_fonte", lambda v, r, c: dict.fromkeys(CONTAGEM_V1B, 0))  # pacote 17
+    monkeypatch.setattr(comando, "divergencias_da_execucao", lambda v, r, c: pd.DataFrame({"x": []}))
     with pytest.raises(RuntimeError, match=r"proventos-listados.csv \(forma arredondada\)"):
         comando.main(["--historia-6", str(destino)])
     _, _, saida_fase_2 = fase_2_registrada
@@ -1656,5 +1685,69 @@ def test_pacote_18_historia_6_para_com_tipo_listado_trocado_e_sem_o_campo_confer
     mensagem.write_text("".join(linhas), "utf-8", newline="\n")
     (destino / "SHA256SUMS").write_text(comando.sha256_dos_arquivos(destino), "utf-8", newline="\n")
     monkeypatch.setattr(comando, "proventos_listados", _listados(np.nextafter(0.1, 1.0)))
+    monkeypatch.setattr(comando, "conferir_segunda_fonte", lambda v, r, c: dict.fromkeys(CONTAGEM_V1B, 0))  # pacote 17
+    monkeypatch.setattr(comando, "divergencias_da_execucao", lambda v, r, c: pd.DataFrame({"x": []}))
     with pytest.raises(RuntimeError, match=r"\['proventos-listados.csv'\] diferem do SHA256SUMS"):
         comando.main(["--historia-6", str(destino)])
+
+
+@pytest.mark.rf("RF04")
+def test_pacote_17_etapa_a_para_antes_de_treinar_sem_a_conferencia_da_v1b(espioes_fase_2, monkeypatch, tmp_path):
+    """Painel 97, A9 (M01 da crítica 17): a etapa A chama `conferir_segunda_fonte` de verdade, sobre arquivos
+    sintéticos com uma linha `diverge` sem correção, e para antes do ensaio dos modelos."""
+    import copy
+
+    from test_cvm import CABECALHO, LINHAS, _correcoes, _cruzamento, _prender, _prender_correcoes
+
+    from avaliacao import cvm
+
+    chamadas, registros, _ = espioes_fase_2
+    valores = copy.deepcopy(comando.manifesto.carregar())
+    valores["ativos"]["codigos"] = ["ABEV3", "BOVA11"]
+    valores["cvm"]["codigos"] = {"ABEV3": ["222"]}
+    coleta = tmp_path / "proventos.csv"
+    coleta.write_bytes((CABECALHO + "".join(LINHAS)).encode())
+    _prender(valores, _cruzamento(tmp_path, [(0, "confere"), (1, "diverge"), (2, "sem_documento"), (3, "confere")]))
+    _prender_correcoes(valores, _correcoes(tmp_path, []))
+
+    def de_verdade(v, raiz, caminho):
+        chamadas.append("segunda fonte")
+        return cvm.conferir_segunda_fonte(valores, tmp_path, coleta)
+
+    monkeypatch.setattr(comando, "conferir_segunda_fonte", de_verdade)
+    monkeypatch.setattr(comando, "REGISTRO", tmp_path / "execucoes.tsv")
+    tag = {"objeto": "o" * 40, "commit": "c" * 40, "C": "0.1", "selecao_sha256": "s" * 64, "mensagem": "m"}
+    monkeypatch.setattr(comando, "conferir_tag_do_manifesto", lambda nome: chamadas.append("tag") or tag)
+    monkeypatch.setattr(comando, "ler_mensagem_da_tag_dos_modelos", lambda mensagem, modelos: {})
+    with pytest.raises(RuntimeError, match=r"\(V1b\) incompleta:\n.*diverge\) sem correção conferida"):
+        comando.main(["--fase", "2"])
+    assert "segunda fonte" in chamadas and "ensaio dos modelos" not in chamadas
+    assert not (tmp_path / "execucoes.tsv").exists() and registros == []
+
+
+@pytest.mark.rf("RF04")
+@pytest.mark.parametrize("argumentos", [["--fase", "1", "--ate-selecao"], ["--fase", "2", "--ate-selecao"]])
+def test_pacote_17_fase_1_e_selecao_da_fase_2_param_sem_a_conferencia_da_v1b(espioes_fase_2, monkeypatch, argumentos):
+    """Painel 97, A3 (X de J4): a Fase 1 e a seleção da Fase 2 também registram e leem os proventos com as correções;
+    a conferência da V1b vem antes de qualquer cálculo."""
+    chamadas, registros, _ = espioes_fase_2
+
+    def para(v, raiz, caminho):
+        chamadas.append("segunda fonte")
+        raise RuntimeError("segunda fonte de proventos (V1b) incompleta")
+
+    monkeypatch.setattr(comando, "conferir_segunda_fonte", para)
+    with pytest.raises(RuntimeError, match="V1b"):
+        comando.main(argumentos)
+    assert chamadas == ["segunda fonte"] and registros == []
+
+
+@pytest.mark.rf("RF04")
+def test_pacote_17_congelar_exige_a_chave_das_correcoes(monkeypatch):
+    """Painel 97, A2 (X de J2): a tag leva as correções da V1b presas no manifesto; sem a chave, o `--congelar` para."""
+    monkeypatch.setattr(comando, "commit_limpo", lambda: "abc1234")
+    sem = comando.manifesto.carregar()
+    sem["eventos"].pop("correcoes_sha256", None)
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: sem)
+    with pytest.raises(RuntimeError, match="correcoes_sha256 ausente"):
+        comando.congelar(comando.Path("a"), comando.Path("b"))

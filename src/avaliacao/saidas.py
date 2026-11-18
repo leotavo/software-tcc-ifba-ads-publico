@@ -175,6 +175,10 @@ def relatorio_fase_2(campos: dict) -> str:
         "",
         campos["listados_md"],
         "",
+        "## Segunda fonte de proventos (RF04; V1a e V1b)",
+        "",
+        campos["segunda_fonte_md"],
+        "",
         "## Linhas de aquecimento fora (RF12)",
         "",
         "Por corte, treino/avaliação: "

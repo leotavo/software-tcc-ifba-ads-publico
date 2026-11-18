@@ -170,3 +170,16 @@ def test_ambiente_instalado_segue_as_versoes_do_manifesto():
     assert platform.python_version() == versoes["python"]
     for pacote in ["numpy", "pandas", "scikit-learn", "pytest"]:
         assert metadata.version(pacote) == versoes[pacote], pacote
+
+
+@pytest.mark.rf("RF04")
+def test_cruzamento_e_cvm_presos_pelas_chaves_do_manifesto():
+    """Painel 97, A2 (X de J2): o `[cvm]` do manifesto e o `cruzamento-proventos.csv` versionado são os das chaves
+    `regra_sha256` e `cruzamento_sha256` (gravadas depois de um `--cvm --sem-rede` que reproduziu o arquivo)."""
+    import hashlib
+
+    from avaliacao import cvm, manifesto
+
+    regra = MANIFESTO["cvm"]
+    assert cvm.regra_sha256(regra) == regra["regra_sha256"]
+    assert hashlib.sha256((manifesto.RAIZ / regra["cruzamento"]).read_bytes()).hexdigest() == regra["cruzamento_sha256"]

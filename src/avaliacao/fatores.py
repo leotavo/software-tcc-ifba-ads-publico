@@ -75,13 +75,18 @@ def tabela(
     caminho_capital = manifesto.RAIZ / ev["capital"]
     conferir_regras(caminho_proventos, caminho_capital, ev)
     algarismos = valores["dados"]["fatores_algarismos_significativos"]
+    # Painel 97, A3 (X de J4): a tabela confere a coleta do portal como veio, sem as correções da V1b; nas linhas
+    # `corrige`, o fator aplicado no ajuste difere do da tabela.
+    sem_correcoes = {k: v for k, v in ev.items() if k != "correcoes"}
     partes = []
     for codigo in ativos_ajustados(valores, codigos):
         serie = bruto[bruto["ativo"] == codigo].reset_index(drop=True)
         if serie.empty:
             raise ValueError(f"{codigo}: sem pregão no COTAHIST lido; a tabela de fatores pede a série inteira")
         do_ativo = fatores(
-            serie, ler_proventos(caminho_proventos, codigo, ev), ler_capital(caminho_capital, codigo, ev["cisao"])
+            serie,
+            ler_proventos(caminho_proventos, codigo, sem_correcoes),
+            ler_capital(caminho_capital, codigo, ev["cisao"]),
         )
         partes.append(
             pd.DataFrame(
