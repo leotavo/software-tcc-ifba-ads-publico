@@ -122,6 +122,18 @@ def test_leituras_descritivas_ficam_fora_dos_12_intervalos():
     assert "sem intervalo" in MANIFESTO["medida"]["d_sem_bova11"]
 
 
+@pytest.mark.rf("RF39", "RF19")
+def test_diferenca_da_linha_de_base_fora_da_familia_de_12():
+    """Pacote 19 (V5, G10): o intervalo da diferença modelo - linha de base nos dois cortes do RF39, com as réplicas e
+    o nível dos 12, fora da regra de decisão; `[intervalo] m` segue 12."""
+    linha_de_base = MANIFESTO["linha_de_base"]
+    assert linha_de_base["cortes"] == ["limiar", "taxa_global"]
+    assert linha_de_base["nivel"] == "o mesmo dos 12 intervalos"
+    assert linha_de_base["decisao"] == "fora da regra de decisao e da familia de 12"
+    assert "mesmo sorteio de blocos" in linha_de_base["replicas"]
+    assert MANIFESTO["intervalo"]["m"] == 12
+
+
 @pytest.mark.rf("RF22")
 def test_fronteira_converte_com_float_antes_do_repr():
     assert MANIFESTO["desfecho"]["fronteira"].startswith("Decimal(repr(float(x))) * 100")
