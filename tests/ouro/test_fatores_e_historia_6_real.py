@@ -48,6 +48,8 @@ def test_historia_6_recoloca_o_rotulo_real_nas_previsoes_da_tag_v1(valores, pain
     )
     v1 = copy.deepcopy(valores)
     v1["eventos"]["jcp"] = "bruto"  # a regra da -v1 (11/11); o resto do ajuste é o mesmo, com os mesmos bytes de coleta
+    for chave in ("correcoes", "correcoes_sha256"):  # a -v1 não tinha a correção da V1b (pacote 17, 18/11/2026)
+        v1["eventos"].pop(chave, None)
     monkeypatch.setattr(
         execucao,
         "ler_zips",
