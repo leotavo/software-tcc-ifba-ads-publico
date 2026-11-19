@@ -1,5 +1,0 @@
-modelo,execucoes,datas,blocos,B,descartadas,taxa_descarte,menor_alta_0,menor_alta_1,menor_baixa_0,menor_baixa_1,media_menos_razao_max
-logistica,1,2724,10,100000,0,0.0,6278,4401,1678,1864,0.0
-arvore,10,2724,10,100000,0,0.0,6278,4401,1678,1864,4.440892098500626e-16
-random_forest,10,2724,10,100000,0,0.0,6278,4401,1678,1864,4.440892098500626e-16
-hist_gradient_boosting,1,2724,10,100000,0,0.0,6278,4401,1678,1864,0.0

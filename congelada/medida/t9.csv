@@ -1,4 +1,0 @@
-ativo,modelo,valor,janelas,datas,blocos_permuta,semente_permuta,medida,estimativa,inferior,superior,publicado,referencia_pp,contem_referencia,no_criterio,resultado,folga_inferior_pp,folga_superior_pp,centro_nulo,sorteios_nulo,blocos_intervalo,B,validas,taxa_descarte
-LREN3,logistica,0.01,22,2724,10,0,ab_alta,0.5099351506134022,0.462272833096422,0.557958237816134,46.23;55.80,50.00,sim,sim,passou,3.77,5.80,0.4788648394071516,1000,10,100000,100000,0.0
-LREN3,logistica,0.01,22,2724,10,0,ab_baixa,0.5120727826207279,0.4535085937299397,0.5728515872643868,45.35;57.29,50.00,sim,sim,passou,4.65,7.29,0.49321904938766725,1000,10,100000,100000,0.0
-LREN3,logistica,0.01,22,2724,10,0,d,0.0021376320073256405,-0.07334457893038888,0.0788537250998704,-7.33;7.89,0.00,sim,nao,passou,7.33,7.89,0.014354209980515712,1000,10,100000,100000,0.0
