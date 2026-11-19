@@ -1,10 +1,10 @@
 {
-  "commit": "dc5611b",
-  "tag": "manifesto-v3",
-  "tag_objeto": "128e90b1b09bee26b1cc43ba87fe33934d0c4a23",
-  "tag_commit": "b39078ea014e12bb13b5eec1133a523076d35e25",
-  "inicio": "2026-11-10T02:49:39-03:00",
-  "fim": "2026-11-10T02:58:51-03:00",
+  "commit": "11a8961",
+  "tag": "manifesto-v4",
+  "tag_objeto": "17d33fe264b492c0e3850c245c791613f6d952ab",
+  "tag_commit": "11a89610e964c3504258808552eb870c4f4e11ad",
+  "inicio": "2026-11-19T03:42:23-03:00",
+  "fim": "2026-11-19T03:55:02-03:00",
   "tentativas": 12,
   "escolhas": {
     "logistica": "0.01",
@@ -115,6 +115,69 @@
       "treino": 238,
       "avaliacao": 0
     }
+  },
+  "segunda_fonte": {
+    "linhas": 450,
+    "linhas_distintas": 445,
+    "confere": 296,
+    "diverge": 117,
+    "sem_texto": 0,
+    "sem_documento": 32,
+    "corrigidas": 8,
+    "confirmadas": 79,
+    "sem_valor": 30,
+    "por_degrau": {
+      "1": 171,
+      "2": 125
+    },
+    "desceu_do_aviso": 21,
+    "acaso_anterior_repete": 20,
+    "acaso_por_estrato": {
+      "1": {
+        "vizinho": [
+          11,
+          171
+        ],
+        "anterior": [
+          10,
+          150
+        ]
+      },
+      "2": {
+        "vizinho": [
+          11,
+          125
+        ],
+        "anterior": [
+          8,
+          115
+        ]
+      },
+      "diverge": {
+        "vizinho": [
+          2,
+          117
+        ],
+        "anterior": [
+          6,
+          111
+        ]
+      },
+      "sem_documento": {
+        "vizinho": [
+          0,
+          0
+        ],
+        "anterior": [
+          0,
+          10
+        ]
+      }
+    },
+    "acaso_vizinho_sim": 24,
+    "acaso_vizinho_medidas": 413,
+    "acaso_anterior_sim": 24,
+    "acaso_anterior_medidas": 386
   },
   "eventos_sha256": "f5022b1f509fdc7785bc39b740ed07ae55596261519947c71030048f5f0a94d7",
   "proventos_sha256": "5f0c9152dab893de8644e57e53962ceb8d7fd79032b5cd6425b33ed40ece8b95",

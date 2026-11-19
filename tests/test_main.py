@@ -1349,7 +1349,7 @@ def test_pacote_15_congelada_roda_a_etapa_a_e_a_etapa_b_da_fase_3_com_um_comando
     assert "tabela-medida.tex" in somas_b and "tabela-por-ativo.tex" in somas_b
     tex = (pasta / "medida" / "tabela-medida.tex").read_text("utf-8")
     assert tex.count("commit abc1234;") == 2 and "(etapa A)" not in tex  # o mesmo commit nas duas etapas, uma vez
-    assert "tag da execução execucao-congelada-v2; tag do manifesto manifesto-v3" in tex  # crítica do pacote 15, A5
+    assert "tag da execução execucao-congelada-v2; tag do manifesto manifesto-v4" in tex  # crítica do pacote 15, A5
     assert r"Regressão logística & " in tex
     relatorio = (pasta / "medida" / "relatorio-execucao.md").read_text("utf-8")
     assert "python -m avaliacao --fase 3  # etapa B" in relatorio and "tabelas em .tex" not in relatorio
@@ -1365,7 +1365,7 @@ def test_pacote_15_medida_cita_so_a_tag_do_manifesto(fase_2_registrada, monkeypa
     comando.main(["--fase", "3", "--medida", str(saida)])
     (fase_3,) = saida.parent.glob("fase3-medida-*")
     tex = (fase_3 / "tabela-por-ativo.tex").read_text("utf-8")
-    assert "commit abc1234; tag do manifesto manifesto-v3" in tex and "tag da execução" not in tex
+    assert "commit abc1234; tag do manifesto manifesto-v4" in tex and "tag da execução" not in tex
 
 
 @pytest.mark.rf("RNF7", "RF31")
@@ -1471,7 +1471,7 @@ def test_pacote_15_congelar_confere_o_registro_e_grava_a_tag_sem_rotulo(
         primeira / "medida" / "tabela-medida.tex"
     ).read_bytes()
     mensagem = (destino / "mensagem-tag.txt").read_text("utf-8")
-    assert f"commit = {'f' * 40}\n" in mensagem and "tag_manifesto = manifesto-v3" in mensagem
+    assert f"commit = {'f' * 40}\n" in mensagem and "tag_manifesto = manifesto-v4" in mensagem
     assert f"etapa_a_sha256sums = {registros[0]['saida_sha256']}" in mensagem
     assert f"etapa_b_sha256sums = {registros[1]['saida_sha256']}" in mensagem
     assert f"previsoes_comparadas_com = {saida_fase_2.as_posix()}" in mensagem  # A9: contra a última Fase 2

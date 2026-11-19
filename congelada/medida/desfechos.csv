@@ -1,5 +1,5 @@
 modelo,desfecho,passo,categoria_d,direcao,estabilidade,retiradas_validas,retiradas_ignoradas,motivo,ab_alta_publicado,ab_baixa_publicado,d_publicado
-logistica,equivalencia dentro da margem,3,equivalencia dentro da margem,,nenhuma de 11 retiradas muda a categoria,11,0,,50.92;55.31,47.10;54.81,-6.56;2.23
-arvore,equivalencia dentro da margem,3,equivalencia dentro da margem,,nenhuma de 11 retiradas muda a categoria,11,0,,52.23;55.87,48.55;54.63,-5.92;1.07
-random_forest,equivalencia dentro da margem,3,equivalencia dentro da margem,,nenhuma de 11 retiradas muda a categoria,11,0,,53.42;57.03,50.45;56.76,-5.21;1.95
-hist_gradient_boosting,equivalencia dentro da margem,3,equivalencia dentro da margem,,nenhuma de 11 retiradas muda a categoria,11,0,,53.29;56.81,50.19;56.42,-5.29;1.78
+logistica,equivalencia dentro da margem,3,equivalencia dentro da margem,,nenhuma de 11 retiradas muda a categoria,11,0,,50.91;55.29,47.08;54.81,-6.55;2.23
+arvore,equivalencia dentro da margem,3,equivalencia dentro da margem,,nenhuma de 11 retiradas muda a categoria,11,0,,52.15;55.86,49.57;55.74,-4.93;2.23
+random_forest,equivalencia dentro da margem,3,equivalencia dentro da margem,,nenhuma de 11 retiradas muda a categoria,11,0,,53.45;57.01,50.52;56.80,-5.15;1.97
+hist_gradient_boosting,equivalencia dentro da margem,3,equivalencia dentro da margem,,nenhuma de 11 retiradas muda a categoria,11,0,,53.06;56.44,49.83;56.03,-5.29;1.69

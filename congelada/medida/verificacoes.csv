@@ -1,44 +1,44 @@
 verificacao,modelo,medida,estado,valor,nota
-RF23,logistica,ab,alta,0.5276092684082385,sem BOVA11
-RF23,logistica,ab,baixa,0.5126345368673902,sem BOVA11
-RF23,logistica,d,,-0.014974731540848274,sem BOVA11
-RF23,arvore,ab,alta,0.5355296048591537,sem BOVA11
-RF23,arvore,ab,baixa,0.513773081911143,sem BOVA11
-RF23,arvore,d,,-0.021756522948010625,sem BOVA11
-RF23,random_forest,ab,alta,0.5453133798974343,sem BOVA11
-RF23,random_forest,ab,baixa,0.5365238013551351,sem BOVA11
-RF23,random_forest,d,,-0.008789578542299193,sem BOVA11
-RF23,hist_gradient_boosting,ab,alta,0.5430845313722112,sem BOVA11
-RF23,hist_gradient_boosting,ab,baixa,0.5317016646317057,sem BOVA11
-RF23,hist_gradient_boosting,d,,-0.011382866740505593,sem BOVA11
+RF23,logistica,ab,alta,0.527337902106839,sem BOVA11
+RF23,logistica,ab,baixa,0.512495638077061,sem BOVA11
+RF23,logistica,d,,-0.014842264029777952,sem BOVA11
+RF23,arvore,ab,alta,0.5337928921568628,sem BOVA11
+RF23,arvore,ab,baixa,0.5211065824159616,sem BOVA11
+RF23,arvore,d,,-0.012686309740901115,sem BOVA11
+RF23,random_forest,ab,alta,0.5458541004856319,sem BOVA11
+RF23,random_forest,ab,baixa,0.5367988794402133,sem BOVA11
+RF23,random_forest,d,,-0.00905522104541855,sem BOVA11
+RF23,hist_gradient_boosting,ab,alta,0.5413802625333187,sem BOVA11
+RF23,hist_gradient_boosting,ab,baixa,0.5259662329913031,sem BOVA11
+RF23,hist_gradient_boosting,d,,-0.01541402954201565,sem BOVA11
 RF24,logistica,escolha_pelos_tipos,,0.01,escolhida 0.01; mesma configuracao
 RF24,arvore,escolha_pelos_tipos,,8,escolhida 8; mesma configuracao
 RF24,random_forest,escolha_pelos_tipos,,50,escolhida 50; mesma configuracao
 RF24,hist_gradient_boosting,escolha_pelos_tipos,,50,escolhida 50; mesma configuracao
-RF39,linha_base_limiar,ab,alta,0.5400559881233551,taxa-base de cada ativo no treino; corte limiar
-RF39,linha_base_limiar,ab,baixa,0.5324693204220077,taxa-base de cada ativo no treino; corte limiar
-RF39,linha_base_limiar,d,,-0.007586667701347416,taxa-base de cada ativo no treino; corte limiar
-RF39,linha_base_taxa_global,ab,alta,0.5740559120440969,taxa-base de cada ativo no treino; corte taxa_global
-RF39,linha_base_taxa_global,ab,baixa,0.5488044586380236,taxa-base de cada ativo no treino; corte taxa_global
-RF39,linha_base_taxa_global,d,,-0.025251453406073265,taxa-base de cada ativo no treino; corte taxa_global
-RF39,linha_base,auc,alta,0.577049068604271,não depende do corte
-RF39,linha_base,auc,baixa,0.5593026473897753,não depende do corte
-RF40,logistica,taxa_sobe_prevista,alta,0.3835978835978836,
-RF40,logistica,auc,alta,0.5297448373671768,
-RF40,logistica,taxa_sobe_prevista,baixa,0.6187050359712231,
-RF40,logistica,auc,baixa,0.5304839102984079,
-RF40,arvore,taxa_sobe_prevista,alta,0.31538926681783824,
-RF40,arvore,auc,alta,0.5472851973076975,
-RF40,arvore,taxa_sobe_prevista,baixa,0.5023809523809524,
-RF40,arvore,auc,baixa,0.5242806215534135,
-RF40,random_forest,taxa_sobe_prevista,alta,0.36292517006802716,
-RF40,random_forest,auc,alta,0.5702122580716648,
-RF40,random_forest,taxa_sobe_prevista,baixa,0.5678314491264131,
-RF40,random_forest,auc,baixa,0.556896592855485,
-RF40,hist_gradient_boosting,taxa_sobe_prevista,alta,0.3352229780801209,
-RF40,hist_gradient_boosting,auc,alta,0.5607888445129812,
-RF40,hist_gradient_boosting,taxa_sobe_prevista,baixa,0.5337444330250085,
-RF40,hist_gradient_boosting,auc,baixa,0.547452882572942,
+RF39,linha_base_limiar,ab,alta,0.539982398807912,taxa-base de cada ativo no treino; corte limiar
+RF39,linha_base_limiar,ab,baixa,0.5324512226977716,taxa-base de cada ativo no treino; corte limiar
+RF39,linha_base_limiar,d,,-0.007531176110140425,taxa-base de cada ativo no treino; corte limiar
+RF39,linha_base_taxa_global,ab,alta,0.573941973531898,taxa-base de cada ativo no treino; corte taxa_global
+RF39,linha_base_taxa_global,ab,baixa,0.5487961620449541,taxa-base de cada ativo no treino; corte taxa_global
+RF39,linha_base_taxa_global,d,,-0.025145811486943948,taxa-base de cada ativo no treino; corte taxa_global
+RF39,linha_base,auc,alta,0.5774554581897678,não depende do corte
+RF39,linha_base,auc,baixa,0.5592057819849857,não depende do corte
+RF40,logistica,taxa_sobe_prevista,alta,0.3847316704459562,
+RF40,logistica,auc,alta,0.529713071812539,
+RF40,logistica,taxa_sobe_prevista,baixa,0.6205892428914012,
+RF40,logistica,auc,baixa,0.530640034020524,
+RF40,arvore,taxa_sobe_prevista,alta,0.3017687074829932,
+RF40,arvore,auc,alta,0.5504050761540534,
+RF40,arvore,taxa_sobe_prevista,baixa,0.5070400822199383,
+RF40,arvore,auc,baixa,0.5305213111814505,
+RF40,random_forest,taxa_sobe_prevista,alta,0.36264550264550266,
+RF40,random_forest,auc,alta,0.5698508423926862,
+RF40,random_forest,taxa_sobe_prevista,baixa,0.5664953751284687,
+RF40,random_forest,auc,baixa,0.5570990112168318,
+RF40,hist_gradient_boosting,taxa_sobe_prevista,alta,0.3404383975812547,
+RF40,hist_gradient_boosting,auc,alta,0.5636946256709843,
+RF40,hist_gradient_boosting,taxa_sobe_prevista,baixa,0.5368276807125728,
+RF40,hist_gradient_boosting,auc,baixa,0.5478190942893298,
 RF25,,datas_media_100,alta,1800,media de 100 fechamentos
 RF25,,ativo_dias_media_100,alta,12600,media de 100 fechamentos
 RF25,,datas_media_100,baixa,924,media de 100 fechamentos
@@ -49,45 +49,69 @@ RF25,,ativo_dias_media_250,alta,13370,media de 250 fechamentos
 RF25,,datas_media_250,baixa,814,media de 250 fechamentos
 RF25,,ativo_dias_media_250,baixa,5698,media de 250 fechamentos
 RF25,,datas_que_mudam_media_250,,124,"media de 250 fechamentos; de 2724 datas de teste, tipo de dia diferente do da media de 200"
-RF25,logistica,d_media_100,,0.004457523554081133,"media de 100 fechamentos; sinal +; na media de 200, - (outro sinal)"
-RF25,logistica,d_media_250,,-0.01783184335567012,"media de 250 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
-RF25,arvore,d_media_100,,-0.007949548441040588,"media de 100 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
-RF25,arvore,d_media_250,,-0.020208265555029338,"media de 250 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
-RF25,random_forest,d_media_100,,-0.005743260076322409,"media de 100 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
-RF25,random_forest,d_media_250,,-0.005331397293488938,"media de 250 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
-RF25,hist_gradient_boosting,d_media_100,,-0.005647208771637713,"media de 100 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
-RF25,hist_gradient_boosting,d_media_250,,-0.008365308139850924,"media de 250 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
-RF26,logistica,intervalo_ab_alta,,51.00;55.31,blocos de 20; blocos de 10: 50.92;55.31
-RF26,logistica,intervalo_ab_baixa,,46.86;54.96,blocos de 20; blocos de 10: 47.10;54.81
-RF26,logistica,intervalo_d,,-6.72;2.29,blocos de 20; blocos de 10: -6.56;2.23
+RF25,logistica,d_media_100,,0.0038818793371128146,"media de 100 fechamentos; sinal +; na media de 200, - (outro sinal)"
+RF25,logistica,d_media_250,,-0.017785410378854394,"media de 250 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
+RF25,arvore,d_media_100,,-0.002280309894894006,"media de 100 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
+RF25,arvore,d_media_250,,-0.011460196162960267,"media de 250 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
+RF25,random_forest,d_media_100,,-0.00663510042242198,"media de 100 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
+RF25,random_forest,d_media_250,,-0.006458977432837454,"media de 250 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
+RF25,hist_gradient_boosting,d_media_100,,-0.011595520995695385,"media de 100 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
+RF25,hist_gradient_boosting,d_media_250,,-0.014277446317528475,"media de 250 fechamentos; sinal -; na media de 200, - (mesmo sinal)"
+RF26,logistica,intervalo_ab_alta,,50.98;55.29,blocos de 20; blocos de 10: 50.91;55.29
+RF26,logistica,intervalo_ab_baixa,,46.88;54.94,blocos de 20; blocos de 10: 47.08;54.81
+RF26,logistica,intervalo_d,,-6.72;2.28,blocos de 20; blocos de 10: -6.55;2.23
 RF26,logistica,categoria_d,,equivalencia dentro da margem,blocos de 20; blocos de 10: equivalencia dentro da margem; leitura (decide so no passo 3)
 RF26,logistica,desfecho_passos_1_3,,equivalencia dentro da margem,blocos de 20; blocos de 10: equivalencia dentro da margem
 RF26,logistica,muda_categoria,,nao,blocos de 20
-RF26,logistica,largura_d_pp,,9.01,blocos de 20; blocos de 10: 8.79; razao 1.03
+RF26,logistica,largura_d_pp,,9.00,blocos de 20; blocos de 10: 8.78; razao 1.03
 RF26,logistica,taxa_descarte,,0.0,blocos de 20
-RF26,arvore,intervalo_ab_alta,,52.20;55.98,blocos de 20; blocos de 10: 52.23;55.87
-RF26,arvore,intervalo_ab_baixa,,48.39;54.91,blocos de 20; blocos de 10: 48.55;54.63
-RF26,arvore,intervalo_d,,-6.13;1.34,blocos de 20; blocos de 10: -5.92;1.07
+RF26,arvore,intervalo_ab_alta,,52.11;55.97,blocos de 20; blocos de 10: 52.15;55.86
+RF26,arvore,intervalo_ab_baixa,,49.31;55.95,blocos de 20; blocos de 10: 49.57;55.74
+RF26,arvore,intervalo_d,,-5.09;2.42,blocos de 20; blocos de 10: -4.93;2.23
 RF26,arvore,categoria_d,,equivalencia dentro da margem,blocos de 20; blocos de 10: equivalencia dentro da margem; leitura (decide so no passo 3)
 RF26,arvore,desfecho_passos_1_3,,equivalencia dentro da margem,blocos de 20; blocos de 10: equivalencia dentro da margem
 RF26,arvore,muda_categoria,,nao,blocos de 20
-RF26,arvore,largura_d_pp,,7.47,blocos de 20; blocos de 10: 6.99; razao 1.07
+RF26,arvore,largura_d_pp,,7.51,blocos de 20; blocos de 10: 7.16; razao 1.05
 RF26,arvore,taxa_descarte,,0.0,blocos de 20
-RF26,random_forest,intervalo_ab_alta,,53.48;57.02,blocos de 20; blocos de 10: 53.42;57.03
-RF26,random_forest,intervalo_ab_baixa,,50.27;56.88,blocos de 20; blocos de 10: 50.45;56.76
-RF26,random_forest,intervalo_d,,-5.30;2.08,blocos de 20; blocos de 10: -5.21;1.95
+RF26,random_forest,intervalo_ab_alta,,53.51;57.03,blocos de 20; blocos de 10: 53.45;57.01
+RF26,random_forest,intervalo_ab_baixa,,50.31;56.93,blocos de 20; blocos de 10: 50.52;56.80
+RF26,random_forest,intervalo_d,,-5.29;2.09,blocos de 20; blocos de 10: -5.15;1.97
 RF26,random_forest,categoria_d,,equivalencia dentro da margem,blocos de 20; blocos de 10: equivalencia dentro da margem; leitura (decide so no passo 3)
 RF26,random_forest,desfecho_passos_1_3,,equivalencia dentro da margem,blocos de 20; blocos de 10: equivalencia dentro da margem
 RF26,random_forest,muda_categoria,,nao,blocos de 20
-RF26,random_forest,largura_d_pp,,7.38,blocos de 20; blocos de 10: 7.16; razao 1.03
+RF26,random_forest,largura_d_pp,,7.38,blocos de 20; blocos de 10: 7.12; razao 1.04
 RF26,random_forest,taxa_descarte,,0.0,blocos de 20
-RF26,hist_gradient_boosting,intervalo_ab_alta,,53.25;56.84,blocos de 20; blocos de 10: 53.29;56.81
-RF26,hist_gradient_boosting,intervalo_ab_baixa,,50.02;56.64,blocos de 20; blocos de 10: 50.19;56.42
-RF26,hist_gradient_boosting,intervalo_d,,-5.39;1.95,blocos de 20; blocos de 10: -5.29;1.78
+RF26,hist_gradient_boosting,intervalo_ab_alta,,53.05;56.46,blocos de 20; blocos de 10: 53.06;56.44
+RF26,hist_gradient_boosting,intervalo_ab_baixa,,49.51;56.37,blocos de 20; blocos de 10: 49.83;56.03
+RF26,hist_gradient_boosting,intervalo_d,,-5.56;1.95,blocos de 20; blocos de 10: -5.29;1.69
 RF26,hist_gradient_boosting,categoria_d,,equivalencia dentro da margem,blocos de 20; blocos de 10: equivalencia dentro da margem; leitura (decide so no passo 3)
 RF26,hist_gradient_boosting,desfecho_passos_1_3,,equivalencia dentro da margem,blocos de 20; blocos de 10: equivalencia dentro da margem
 RF26,hist_gradient_boosting,muda_categoria,,nao,blocos de 20
-RF26,hist_gradient_boosting,largura_d_pp,,7.34,blocos de 20; blocos de 10: 7.07; razao 1.04
+RF26,hist_gradient_boosting,largura_d_pp,,7.51,blocos de 20; blocos de 10: 6.98; razao 1.08
 RF26,hist_gradient_boosting,taxa_descarte,,0.0,blocos de 20
 RF26,,episodios,alta,54,estado_200; 1890 datas de teste; maior sequencia 344; 17 com 10 datas ou mais; 13 com 20 datas ou mais; 7 com 60 datas ou mais
 RF26,,episodios,baixa,54,estado_200; 834 datas de teste; maior sequencia 154; 17 com 10 datas ou mais; 11 com 20 datas ou mais; 4 com 60 datas ou mais
+RF39,logistica-linha_base_limiar,intervalo_diferenca_ab,alta,-3.65;1.77,em pp; estimativa -0.91; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,logistica-linha_base_limiar,intervalo_diferenca_ab,baixa,-6.75;2.05,em pp; estimativa -2.14; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,logistica-linha_base_limiar,intervalo_diferenca_d,,-6.54;3.66,em pp; estimativa -1.23; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,logistica-linha_base_taxa_global,intervalo_diferenca_ab,alta,-7.35;-1.37,em pp; estimativa -4.31; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,logistica-linha_base_taxa_global,intervalo_diferenca_ab,baixa,-8.57;0.70,em pp; estimativa -3.78; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,logistica-linha_base_taxa_global,intervalo_diferenca_d,,-5.00;5.84,em pp; estimativa 0.53; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,arvore-linha_base_limiar,intervalo_diferenca_ab,alta,-2.24;2.19,em pp; estimativa -0.06; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,arvore-linha_base_limiar,intervalo_diferenca_ab,baixa,-4.15;2.91,em pp; estimativa -0.58; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,arvore-linha_base_limiar,intervalo_diferenca_d,,-4.78;3.61,em pp; estimativa -0.52; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,arvore-linha_base_taxa_global,intervalo_diferenca_ab,alta,-5.79;-1.07,em pp; estimativa -3.45; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,arvore-linha_base_taxa_global,intervalo_diferenca_ab,baixa,-5.92;1.47,em pp; estimativa -2.21; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,arvore-linha_base_taxa_global,intervalo_diferenca_d,,-3.13;5.56,em pp; estimativa 1.24; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,random_forest-linha_base_limiar,intervalo_diferenca_ab,alta,-0.89;3.37,em pp; estimativa 1.22; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,random_forest-linha_base_limiar,intervalo_diferenca_ab,baixa,-3.27;3.99,em pp; estimativa 0.42; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,random_forest-linha_base_limiar,intervalo_diferenca_d,,-5.03;3.31,em pp; estimativa -0.80; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,random_forest-linha_base_taxa_global,intervalo_diferenca_ab,alta,-4.56;0.19,em pp; estimativa -2.17; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,random_forest-linha_base_taxa_global,intervalo_diferenca_ab,baixa,-4.91;2.43,em pp; estimativa -1.22; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,random_forest-linha_base_taxa_global,intervalo_diferenca_d,,-3.38;5.24,em pp; estimativa 0.96; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,hist_gradient_boosting-linha_base_limiar,intervalo_diferenca_ab,alta,-1.37;2.85,em pp; estimativa 0.73; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,hist_gradient_boosting-linha_base_limiar,intervalo_diferenca_ab,baixa,-3.85;3.17,em pp; estimativa -0.32; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,hist_gradient_boosting-linha_base_limiar,intervalo_diferenca_d,,-5.15;2.97,em pp; estimativa -1.05; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,hist_gradient_boosting-linha_base_taxa_global,intervalo_diferenca_ab,alta,-5.01;-0.37,em pp; estimativa -2.67; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,hist_gradient_boosting-linha_base_taxa_global,intervalo_diferenca_ab,baixa,-5.58;1.64,em pp; estimativa -1.96; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12
+RF39,hist_gradient_boosting-linha_base_taxa_global,intervalo_diferenca_d,,-3.52;4.95,em pp; estimativa 0.71; 100000 replicas validas; mesmas replicas dos 12; fora da regra de decisao e da familia de 12

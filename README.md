@@ -337,7 +337,7 @@ retirado no pacote 5; a linha dele fica em `execucoes.tsv`.
 
 **Pacote 6a e a *tag* do manifesto.** Os campos do 6a entraram no manifesto no mesmo *commit* do código que os usa, e
 não num *commit* anterior; a ordem fica declarada aqui e no ADR-0014 do repositório do texto. O nome da *tag* exigida mora
-só em `[estudo] tag` (hoje `manifesto-v3`, ADR-0015), que vem antes de qualquer execução. A Fase 1 não muda de número com o 6a
+só em `[estudo] tag` (hoje `manifesto-v4`, ADR-0016; até a `-v1`, `manifesto-v3`, ADR-0015), que vem antes de qualquer execução. A Fase 1 não muda de número com o 6a
 (a LREN3 não tem linha repetida nem tipo listado), mas a reprodução muda de bytes: o SHA-256 de `eventos.csv` registrado
 em `execucoes.tsv` passou de `81cc8f…` para `20950a…`, e o arquivo do portal passa a ser exigido em toda execução.
 
@@ -395,18 +395,19 @@ painel conjunto dos sete ativos, cortado antes de 2015. São 12 tentativas, cont
 `ab-validacao-por-semente.csv`, `estabilidade-gb.csv` (escolha do GB sob cinco perturbações de 1e-14), `fase1/` (seleção
 da Fase 1), `mensagem-tag.txt` e `SHA256SUMS`, e uma linha em `execucoes.tsv`.
 
-**Tag `manifesto-v3` (ADR-0015 do repositório do texto).** Uma *tag* só prova as duas seleções. A mensagem traz, sem prefixo,
+**Tag do manifesto (ADR-0015 do repositório do texto; `manifesto-v3` em 08/11/2026, `manifesto-v4` no pacote 20, ADR-0016).**
+Uma *tag* só prova as duas seleções. A mensagem traz, sem prefixo,
 os campos da Fase 1 (`C`, `selecao_sha256`) e, com o prefixo `fase2.`, o valor escolhido de cada modelo, as tentativas que
 rodaram (RF30; o número sai publicado na mensagem e no relatório da Fase 2, sem coluna em `execucoes.tsv`), o SHA-256 do
 `selecao.csv` e o da matriz de atributos do painel canônico (cortado antes de 2015). Ordem: *commit* do manifesto com
-`[estudo] tag = "manifesto-v3"`; `--fase 2 --ate-selecao`; *commit* da linha nova de `execucoes.tsv`; depois
+`[estudo] tag = "manifesto-v4"`; `--fase 2 --ate-selecao`; *commit* da linha nova de `execucoes.tsv`; depois
 
 ```bash
-git tag -a manifesto-v3 -F saidas/fase2-<início>-<commit>/mensagem-tag.txt
+git tag -a manifesto-v4 -F saidas/fase2-<início>-<commit>/mensagem-tag.txt
 ```
 
 ```bash
-git push origin manifesto-v3
+git push origin manifesto-v4
 ```
 
 A Fase 1 completa confere a mesma *tag*.
@@ -421,7 +422,7 @@ linhas, porque a partir daí a biblioteca sorteia.
 python -m avaliacao --fase 2
 ```
 
-**Etapa A, registrada antes da etapa B.** (i) Confere a *tag* `manifesto-v3` antes de qualquer cálculo e lê os campos
+**Etapa A, registrada antes da etapa B.** (i) Confere a *tag* de `[estudo] tag` (`manifesto-v4` desde o pacote 20) antes de qualquer cálculo e lê os campos
 `fase2.*`; (ii) refaz a seleção dos quatro no painel cortado antes de 2015 e para se o valor de algum modelo, o SHA-256
 do `selecao.csv`, o da matriz de atributos ou o número de tentativas diferir da *tag*; (iii) só então monta o painel
 inteiro dos sete ativos, marca os saltos de cada ativo na própria série (RF05), lista os proventos tratados como
@@ -719,8 +720,8 @@ tabela. Números em pontos percentuais, duas casas, vírgula decimal (`{,}`), si
 nos ativo-dias, ao par a partir de `repr`; os intervalos são os da tabela da medida (o `Decimal` da regra); os
 desfechos com os nomes do texto ("equivalência dentro da margem", "não estimável"...); "--" onde não há valor
 (crítica do pacote 15, A6). O rodapé vem depois do `\end{tabular}`, como parágrafo que quebra linha, e cita o *commit*
-das etapas, a *tag* da execução (só na congelada: `execucao-congelada-v1`, criada depois sobre o *commit* que leva
-`congelada/`) e a *tag* do manifesto (ADR-0013, item 4: "o commit e a tag da execução"; A5), com a nota de que *d* é
+das etapas, a *tag* da execução (só na congelada: `congelada.TAG_CONGELADA`, `execucao-congelada-v2` desde o pacote 16,
+criada depois sobre o *commit* que leva `congelada/`) e a *tag* do manifesto (ADR-0013, item 4: "o commit e a tag da execução"; A5), com a nota de que *d* é
 calculado antes do arredondamento e pode diferir em 0,01 da diferença das AB impressas. Sem pasta nem horário: duas
 execuções do mesmo *commit* dão as mesmas tabelas. A largura (13 colunas) fica para o layout do texto.
 
@@ -752,8 +753,8 @@ python -m avaliacao --fase 3
 git add execucoes.tsv && git commit -m 'docs: registro das duas execucoes congeladas'
 python -m avaliacao --congelar saidas/fase3-<a> saidas/fase3-<b>
 git add congelada && git commit -m 'docs: previsoes e resultados da execucao congelada'
-git tag -a execucao-congelada-v1 -F congelada/mensagem-tag.txt
-git push origin HEAD && git push origin execucao-congelada-v1
+git tag -a execucao-congelada-v2 -F congelada/mensagem-tag.txt
+git push origin HEAD && git push origin execucao-congelada-v2
 ```
 
 `--congelar` para, sem gravar nada, se (A2, A3): as duas pastas forem a mesma ou apontarem para a mesma etapa A
@@ -780,8 +781,9 @@ da linha de base (a taxa de "sobe" do treino por ativo e janela) vão, para reco
 de 10/11, A7). A mensagem traz o *commit* completo, a *tag* do manifesto, as duas pastas, o SHA-256 dos quatro
 `SHA256SUMS`, a comparação, se as previsões são iguais às da última etapa A da Fase 2 registrada (A9) e, por arquivo de
 previsões, o SHA-256 do original (com rótulo, o registrado) e o do sem rótulo, com o número de linhas. O nome da *tag*
-(`congelada.TAG_CONGELADA`) e a pasta ficam no código, porque o manifesto está congelado pela `manifesto-v3`; um conserto
-depois da *tag* roda outra congelada, refaz `congelada/` e cria a `-v2` (ADR-0013, §6e).
+(`congelada.TAG_CONGELADA`) e a pasta ficam no código, porque o manifesto está congelado pela *tag* dele (`manifesto-v4` desde o
+pacote 20); um conserto depois da *tag* roda outra congelada, refaz `congelada/` e cria a *tag* seguinte, como a `-v2`
+veio das decisões de 13/11/2026 sobre a `-v1` (ADR-0013, §6e).
 
 Quem tem os dados da B3 confere a *tag* rodando a congelada: as previsões refeitas têm de ter o SHA-256 do original
 registrado na mensagem. Sem treinar, confere com a história 6 (pacote 18):
@@ -841,7 +843,7 @@ refeita bate com a *tag* e não registra; para com rótulo trocado, *tag* adulte
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
 | R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014; medida, escolha de C, tabela de uma linha, relatório e comando único (falta a execução sobre as 22 janelas, depois da *tag* do manifesto) |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | em curso: eventos dos sete ativos (pacote 6), painel conjunto e validações (pacote 7), quatro modelos, sementes, seleção das 12 tentativas e medição de tempo (pacote 8); 22 janelas dos quatro modelos, linha de base, tabela da medida sem intervalo, tabela por ativo, nota, AB por janela e verificações (pacote 9) |
-| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12); T9 e reprodução (pacote 13); verificações dos blocos de 20 e das regras de estado de 100 e 250 (pacote 14); execução congelada, tabelas em LaTeX, comparação da repetição e conteúdo da *tag* (pacote 15); `-v2`: sementes, arredondamento, JCP líquido, pasta parcial e coleta de 14/11 (pacote 16), segunda fonte de proventos no IPE da CVM e correções conferidas (pacote 17), reprodução por terceiro: ZIPs, coleta no software, tabela de fatores e história 6 (pacote 18), intervalo da diferença modelo − linha de base (pacote 19); falta o fecho da `-v2` (pacote 20) |
+| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12); T9 e reprodução (pacote 13); verificações dos blocos de 20 e das regras de estado de 100 e 250 (pacote 14); execução congelada, tabelas em LaTeX, comparação da repetição e conteúdo da *tag* (pacote 15); `-v2`: sementes, arredondamento, JCP líquido, pasta parcial e coleta de 14/11 (pacote 16), segunda fonte de proventos no IPE da CVM e correções conferidas (pacote 17), reprodução por terceiro: ZIPs, coleta no software, tabela de fatores e história 6 (pacote 18), intervalo da diferença modelo − linha de base (pacote 19); fecho da `-v2`: `manifesto-v4`, seleção refeita, duas execuções congeladas e `congelada/` da *tag* `execucao-congelada-v2` (pacote 20) |
 
 ## Glossário
 
