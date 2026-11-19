@@ -1,0 +1,24 @@
+Execucao congelada do estudo (pacote 15): python -m avaliacao --fase 3, repetida uma vez.
+Previsoes sem o rotulo (G4); resultados das duas etapas; SHA256SUMS registrados das etapas.
+
+commit = 11a89610e964c3504258808552eb870c4f4e11ad
+tag_manifesto = manifesto-v4
+execucao = saidas/fase3-20261119T034223-11a8961
+etapa_a_sha256sums = 4c451babbdcc33ba154906a32cfd7057f1e801ab7801fa9886e31c4f7762e09e
+etapa_b_sha256sums = 78b59b6e74cc586c3a64bc4be7711c214d41f7472bd761990a5671327b712313
+previsoes_comparadas_com = saidas/fase2-20261108T120438-084def3
+previsoes_iguais = nao (previsoes-teste.csv, previsoes-validacao.csv, previsoes-linha-de-base.csv)
+repetida = fase3-20261119T040750-11a8961
+repetida_etapa_a_sha256sums = 9627638a7cc2cc2e6c7dd6e2623a5d71858dca566c9fc8de7439a24821907783
+repetida_etapa_b_sha256sums = 1a266681bf00425eca2099c914609e3b5c9ef6c736c216beb5999cefea5eab19
+comparacao = iguais byte a byte, salvo etapa-a.json (igual sem inicio, fim, maquina); medida/relatorio-execucao.md (igual sem as linhas voláteis)
+previsoes-teste.csv.sha256 = dca451103bacf45f7d3607f03ca850eec97b474065d25d00d55a36e1c9543158
+previsoes-teste.csv.sem_rotulo_sha256 = 4d9952b354cf1cca9ac2f564492bbe02fec28f2db95b999ba537e8326826be15
+previsoes-teste.csv.linhas = 419496
+previsoes-validacao.csv.sha256 = ce34bfc5d1b7bb3683c2c05d7a14e6c0b083fd91b3f493be5f2421764f5ad492
+previsoes-validacao.csv.sem_rotulo_sha256 = b0af48531c394d95c381c85a20f83d4bd2351d21be99542991862b7f218766c9
+previsoes-validacao.csv.linhas = 210342
+previsoes-linha-de-base.csv.sha256 = ae8b1d215a7c5c277bdf924ddc2429a1f89e9612f499f1c3387993566019bdf5
+previsoes-linha-de-base.csv.sem_rotulo_sha256 = 62d07a9b45b7582e3210f9139c6460450f126482e738a0806e524205588ebb59
+previsoes-linha-de-base.csv.linhas = 38136
+proventos-listados.csv.arredondado_sha256 = 551f0310c269f77421d2046125494541d7f9563c8481a33b8721c2ccaacc62f4

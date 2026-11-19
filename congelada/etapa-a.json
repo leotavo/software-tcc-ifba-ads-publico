@@ -1,0 +1,186 @@
+{
+  "commit": "11a8961",
+  "tag": "manifesto-v4",
+  "tag_objeto": "17d33fe264b492c0e3850c245c791613f6d952ab",
+  "tag_commit": "11a89610e964c3504258808552eb870c4f4e11ad",
+  "inicio": "2026-11-19T03:42:23-03:00",
+  "fim": "2026-11-19T03:55:02-03:00",
+  "tentativas": 12,
+  "escolhas": {
+    "logistica": "0.01",
+    "arvore": "8",
+    "random_forest": "50",
+    "hist_gradient_boosting": "50"
+  },
+  "parametros": {
+    "logistica": "C",
+    "arvore": "max_depth",
+    "random_forest": "min_samples_leaf",
+    "hist_gradient_boosting": "max_iter"
+  },
+  "aquecimento": {
+    "V2013": {
+      "treino": 204,
+      "avaliacao": 32
+    },
+    "V2014": {
+      "treino": 231,
+      "avaliacao": 2
+    },
+    "J00": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J01": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J02": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J03": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J04": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J05": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J06": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J07": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J08": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J09": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J10": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J11": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J12": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J13": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J14": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J15": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J16": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J17": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J18": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J19": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J20": {
+      "treino": 238,
+      "avaliacao": 0
+    },
+    "J21": {
+      "treino": 238,
+      "avaliacao": 0
+    }
+  },
+  "segunda_fonte": {
+    "linhas": 450,
+    "linhas_distintas": 445,
+    "confere": 296,
+    "diverge": 117,
+    "sem_texto": 0,
+    "sem_documento": 32,
+    "corrigidas": 8,
+    "confirmadas": 79,
+    "sem_valor": 30,
+    "por_degrau": {
+      "1": 171,
+      "2": 125
+    },
+    "desceu_do_aviso": 21,
+    "acaso_anterior_repete": 20,
+    "acaso_por_estrato": {
+      "1": {
+        "vizinho": [
+          11,
+          171
+        ],
+        "anterior": [
+          10,
+          150
+        ]
+      },
+      "2": {
+        "vizinho": [
+          11,
+          125
+        ],
+        "anterior": [
+          8,
+          115
+        ]
+      },
+      "diverge": {
+        "vizinho": [
+          2,
+          117
+        ],
+        "anterior": [
+          6,
+          111
+        ]
+      },
+      "sem_documento": {
+        "vizinho": [
+          0,
+          0
+        ],
+        "anterior": [
+          0,
+          10
+        ]
+      }
+    },
+    "acaso_vizinho_sim": 24,
+    "acaso_vizinho_medidas": 413,
+    "acaso_anterior_sim": 24,
+    "acaso_anterior_medidas": 386
+  },
+  "eventos_sha256": "f5022b1f509fdc7785bc39b740ed07ae55596261519947c71030048f5f0a94d7",
+  "proventos_sha256": "5f0c9152dab893de8644e57e53962ceb8d7fd79032b5cd6425b33ed40ece8b95",
+  "maquina": "LEONARDO-JESUS; Windows-11-10.0.26200-SP0; AMD64 Family 23 Model 104 Stepping 1, AuthenticAMD",
+  "versoes": "python=3.14.4;numpy=2.4.4;pandas=3.0.2;scikit-learn=1.8.0"
+}
