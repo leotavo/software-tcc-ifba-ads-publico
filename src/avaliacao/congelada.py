@@ -96,6 +96,7 @@ def arquivos_da_etapa_b(blocos_sensibilidade: int) -> tuple[str, ...]:
         "desfechos.csv",
         "t9.csv",
         f"intervalos-blocos-{blocos_sensibilidade}.csv",
+        "diferencas-linha-de-base.csv",  # pacote 19 (V5): `diferenca.ARQUIVO`; este módulo importa só `saidas`
         "relatorio-execucao.md",
     )
 

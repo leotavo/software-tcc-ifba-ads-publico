@@ -484,7 +484,8 @@ réplicas descartadas, taxa de descarte, menor contagem de cada célula tipo de 
 diferença entre a média das AB por semente e a razão das somas), `retiradas.csv` (RF21, RF37: as 11 retiradas de cada
 modelo), `t9.csv` (RF31: o T9, centragem da medida), `desfechos.csv` (RF22, RF36: desfecho, passo que
 decidiu, categoria e direção de *d*, estabilidade, motivo e limites publicados), `intervalos-blocos-20.csv` (RF26: os
-12 intervalos com blocos de 20, mesmo esquema de `intervalos.csv`), as linhas do RF25 e do RF26 no fim de
+12 intervalos com blocos de 20, mesmo esquema de `intervalos.csv`), `diferencas-linha-de-base.csv` (pacote 19, V5: o
+intervalo da diferença modelo − linha de base), as linhas do RF25, do RF26 e das diferenças (RF39) no fim de
 `verificacoes.csv` (as da Fase 2 ficam iguais, antes delas) e as colunas de intervalo, descarte e desfecho da tabela da
 medida preenchidas. Na tabela, os intervalos saem em pontos percentuais com duas casas
 (`inferior;superior`), o mesmo `Decimal` que a regra compara; em `intervalos.csv`, em fração e sem arredondar.
@@ -655,6 +656,45 @@ de 20 ou mais). Nos testes do comando, os blocos de sensibilidade são 10 (o dob
 10; A3). A reprodução no ouro confere `verificacoes.csv` por partes: as linhas da Fase 2 e as do RF25 e dos episódios não
 dependem do B; as do RF26 com os intervalos, sim (A1).
 
+**Diferença modelo − linha de base (`diferenca.py`, `[linha_de_base]` do manifesto; RF39; V5 e G10, decisões do autor
+de 13/11/2026; pacote 19).** Leitura fora da regra de decisão e da família de 12 (`[intervalo] m` segue 12): o passo 2
+do desfecho compara cada AB com 50%, e não com a linha de base; esta leitura dá, ao lado, quanto cada modelo fica acima
+ou abaixo da linha de base do RF39 (a taxa de "sobe" de cada ativo no treino da janela), com intervalo. Em cada réplica,
+a AB-alta, a AB-baixa e o *d* de cada modelo menos os da linha de base, nos dois cortes de `[linha_de_base] cortes`
+(`limiar`, 50%, e `taxa_global`, a taxa de todos os ativos no treino da janela). **As réplicas são as dos 12
+intervalos:** o mesmo gerador, novo na semente do `[intervalo]`, consumido lote a lote, com o mesmo B e o mesmo bloco,
+sobre as mesmas datas; o sorteio é o mesmo, número a número, e modelo e linha de base são recontados nas **mesmas** datas
+sorteadas (diferença pareada; sem o pareamento, a variação das duas se somaria). Em árvore e RF, a AB do modelo na
+réplica é a média das AB por semente, como nos 12. **Nível:** o dos 12 (percentis 0,05/24 e 1 − 0,05/24, quantil
+`linear`), como os blocos de 20 do RF26. **Decisão do autor de 19/11/2026** (crítica do pacote 19, A1; painel 98, X de
+J3; ADR-0013, §6e, no repositório do texto): os 24 intervalos (4 modelos × 2 cortes × 3 medidas) ficam, no nível dos 12;
+o texto lê só a diferença de AB-alta e AB-baixa nos dois cortes (16), e a de *d* fica na *tag* e em `verificacoes.csv`,
+sem leitura no texto. Réplica com um tipo de dia sem uma das classes é descartada inteira (as três medidas) e contada,
+como nos 12; como modelo e linha de base têm os mesmos ativo-dias, ela é a mesma nos dois.
+`diferencas-linha-de-base.csv` traz, por modelo, linha de base e medida: as estimativas do modelo, da linha de base e da
+diferença no teste inteiro, os limites da diferença em fração (sem arredondar), quantis, bloco, B, réplicas válidas,
+taxa de descarte e motivo (sem réplica válida, limites vazios). As linhas `intervalo_diferenca_ab` (por tipo de dia) e
+`intervalo_diferenca_d` do RF39, no fim de `verificacoes.csv` (depois das do RF26), trazem o intervalo publicado
+(`inferior;superior`, pontos percentuais, duas casas, ao par, o mesmo `Decimal` da regra do desfecho) e, na nota, a
+unidade ("em pp": as linhas antigas do RF39 trazem AB e *d* em fração) e a estimativa publicada; `modelo` traz
+`<modelo>-linha_base_<corte>`. O arquivo vai para a *tag* (lista fechada de
+`congelada.arquivos_da_etapa_b`). **Guardas:** a Fase 3 para, antes de ler a origem, se `[linha_de_base]` não descrever
+o implementado (os textos de `diferenca`, `replicas`, `nivel` e `decisao`; cortes sem repetição, só os que a etapa A
+grava); e, antes das réplicas, se faltar um corte nas previsões da linha de base, se ela vier com semente, se não tiver,
+em cada data e célula tipo de dia × classe, os ativo-dias de cada execução de cada modelo (a diferença não seria
+pareada) ou se a estimativa dela diferir da do RF39. A guarda do pareamento conta; não confere as chaves (janela, data,
+ativo) e roda no fim da etapa B: dois ativos com o mesmo rótulo trocados numa data passariam (crítica do pacote 19, A2;
+decisão do autor de 19/11: fica assim, com teste em cada modelo). Nas previsões da etapa A de `084def3` (2.724 datas),
+ela passa nos quatro modelos e nos dois cortes, com as mesmas linhas, uma a uma, e o cálculo leva 105 s com B = 100.000
+(medido em 18/11/2026 com a suíte de testes rodando ao lado; o *script* imprimiu só a guarda, o tempo, as linhas e as
+réplicas válidas, sem a tabela da diferença). Testes: `tests/test_diferenca.py` (limites do modelo refeitos das réplicas
+daqui iguais, bit a bit, aos de `intervalo.intervalos`; diferença igual à recontagem por força bruta nas mesmas datas
+sorteadas, com sementes; modelo que prevê como a linha de base dá [0; 0] em toda réplica; estimativas contra o RF39;
+ordem, nível, bloco e B; independência do lote e um corte só; descarte nos dois lados e sem réplica válida; formato
+longo; guardas; e, da crítica do pacote 19: a guarda em cada modelo, e não só no primeiro (A2); o descarte da réplica
+inteira, com os limites iguais aos dos 12 deslocados (A4); as previsões recebidas intactas (A4)) e os
+`test_pacote_19_*` no comando (com a unidade na nota, o nível impresso e a tabela da seção; A3).
+
 ## Execução congelada (pacote 15): o estudo num comando, a repetição e a *tag* com as previsões
 
 ```bash
@@ -668,7 +708,7 @@ seleção refeita e conferida contra a *tag*, as 22 janelas dos quatro modelos e
 `execucoes.tsv` com o comando `python -m avaliacao --fase 3  # etapa A`, e, no mesmo processo, a etapa B da Fase 3 em
 `medida/`, registrada com `# etapa B`. Grava em `saidas/fase3-<início>-<commit>/`. A etapa A da congelada também serve de
 origem para `--fase 2 --medida` e `--fase 3 --medida` (a âncora aceita as duas formas de etapa A). Com B = 100.000, ~7 min
-de etapa A e ~15 min de etapa B.
+de etapa A e ~15 min de etapa B, mais ~1,5–2 min da diferença modelo − linha de base desde o pacote 19.
 
 **Tabelas em LaTeX (RF16, RF17).** Toda etapa B da Fase 3 grava também `tabela-medida.tex` e `tabela-por-ativo.tex`: só
 o `tabular` (com `booktabs`), sem legenda, rótulo nem ambiente flutuante, que ficam no texto (plano §8, P2). A da medida
@@ -726,8 +766,8 @@ renomeada no fim (A9): as três previsões (`previsoes-teste.csv`, `previsoes-va
 `previsoes-linha-de-base.csv`) **sem a coluna `rotulo`**, cada campo restante byte a byte, comprimidas com gzip sem data
 nem nome (os mesmos bytes com a mesma zlib; este Python usa a zlib-ng; ~7 MiB das ~148 MiB); `etapa-a.json`,
 `selecao.csv`, `contagem-por-ativo.csv` e `ab-validacao-por-semente.csv`; em `medida/`, a lista fechada do que a etapa B
-grava (as tabelas, as `.tex`, os intervalos, as retiradas, o T9, os desfechos, as verificações e o relatório; arquivo
-fora da lista para; A7); os `SHA256SUMS` registrados das duas etapas (`SHA256SUMS-etapa-a`,
+grava (as tabelas, as `.tex`, os intervalos, as retiradas, o T9, os desfechos, as diferenças modelo − linha de base
+desde o pacote 19, as verificações e o relatório; arquivo fora da lista para; A7); os `SHA256SUMS` registrados das duas etapas (`SHA256SUMS-etapa-a`,
 `medida/SHA256SUMS-etapa-b`); `mensagem-tag.txt` e o `SHA256SUMS` da pasta. **Ficam de fora** `saltos-marcados.csv`
 (saltos de preço) e `proventos-listados.csv` (valores de provento): os termos da B3 não autorizam publicar dados nem
 séries derivadas (`docs/pesquisa/conferencias-pacote-2-2026-11-03.md`, §2, no repositório do texto). A tabela de
@@ -766,7 +806,8 @@ pasta, fora de `medida/`. Então roda a etapa B da Fase 3, **sem linha em `execu
 com o `SHA256SUMS-etapa-b` da *tag*: só o relatório pode diferir, nos horários, na máquina, no *commit* com a pasta da
 etapa A e no comando. As tabelas citam o *commit* da execução, porque o código é o mesmo. Grava em
 `saidas/historia6-<início>-<commit>/` (`etapa-a/`, `medida/`, `coleta-lida.txt` e `comparacao-com-a-tag.csv`) e para se
-algum passo não conferir. Leva o tempo da etapa B da *tag* (~15 min com B = 100.000). A `-v1` não tem o comando: a reconferência inteira
+algum passo não conferir. Leva o tempo da etapa B da *tag* (~15 min com B = 100.000, mais ~1,5–2 min da diferença
+modelo − linha de base desde o pacote 19). A `-v1` não tem o comando: a reconferência inteira
 vale da `-v2` em diante; sobre a `-v1`, o teste ouro confere a etapa A da história 6 (com o JCP bruto da `-v1`).
 
 **Arquivos versionados sem preço (RNF3; crítica do pacote 15, A1).** A *tag* aponta para um *commit*, e a árvore dele
@@ -800,7 +841,7 @@ refeita bate com a *tag* e não registra; para com rótulo trocado, *tag* adulte
 | R0 | manifesto, leitura do COTAHIST, partição no tempo, testes T0, T1 e T2 | feita (`04af149`) |
 | R1 | uma linha da Tabela 1 (LREN3 × regressão logística) | em curso: dados lidos e conferidos; LREN3 ajustada por proventos e eventos de capital; alvo, atributos e estado do dia, com T3 a T6; logística com travas e ensaio nas validações de 2013 e 2014; medida, escolha de C, tabela de uma linha, relatório e comando único (falta a execução sobre as 22 janelas, depois da *tag* do manifesto) |
 | R2 | Tabela 1 sem intervalo (4 modelos × 7 ativos) e Tabela 2 | em curso: eventos dos sete ativos (pacote 6), painel conjunto e validações (pacote 7), quatro modelos, sementes, seleção das 12 tentativas e medição de tempo (pacote 8); 22 janelas dos quatro modelos, linha de base, tabela da medida sem intervalo, tabela por ativo, nota, AB por janela e verificações (pacote 9) |
-| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12); T9 e reprodução (pacote 13); verificações dos blocos de 20 e das regras de estado de 100 e 250 (pacote 14); execução congelada, tabelas em LaTeX, comparação da repetição e conteúdo da *tag* (pacote 15); `-v2`: sementes, arredondamento, JCP líquido, pasta parcial e coleta de 14/11 (pacote 16), reprodução por terceiro: ZIPs, coleta no software, tabela de fatores e história 6 (pacote 18) |
+| R3 | Tabela 1 com intervalo e desfecho | em curso: 12 intervalos, descarte e menor contagem (pacote 10); desfecho, fronteira e "não estimável" de ponta a ponta (pacote 11); teste de estabilidade no tempo e rebaixamento do passo 4 (pacote 12); T9 e reprodução (pacote 13); verificações dos blocos de 20 e das regras de estado de 100 e 250 (pacote 14); execução congelada, tabelas em LaTeX, comparação da repetição e conteúdo da *tag* (pacote 15); `-v2`: sementes, arredondamento, JCP líquido, pasta parcial e coleta de 14/11 (pacote 16), segunda fonte de proventos no IPE da CVM e correções conferidas (pacote 17), reprodução por terceiro: ZIPs, coleta no software, tabela de fatores e história 6 (pacote 18), intervalo da diferença modelo − linha de base (pacote 19); falta o fecho da `-v2` (pacote 20) |
 
 ## Glossário
 

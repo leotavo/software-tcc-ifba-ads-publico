@@ -19,6 +19,8 @@
 # segunda fonte de proventos deixa de ser limitação (ADR-0013 §6e, item (b) de 13/11, supersede o ADR-0014): o IPE da
 # CVM, cruzado por `--cvm` pela regra V1b escrita antes do cruzamento; a execução aplica as correções e para se faltar
 # conferência.
+# Pacote 19 (18/11/2026; G10-B e V5 de 13/11): entra [linha_de_base], o intervalo da diferença modelo - linha de base,
+# com as réplicas e o nível dos 12 intervalos, fora da regra de decisão e da família de 12 (`[intervalo] m` não muda).
 
 [estudo]
 objetivo = "descritivo"
@@ -123,6 +125,13 @@ gerador = "numpy.random.default_rng"
 semente = 0 # gerador separado do dos modelos
 alfa_familiar = 0.05
 m = 12 # 4 modelos x (AB-alta, AB-baixa, d); cada intervalo a 1 - 0,05/12
+
+[linha_de_base] # Pacote 19 (V5, G10; decisões do autor de 13/11/2026; ADR-0013 §6e, item (h)): leitura do RF39 com intervalo
+diferenca = "AB-alta, AB-baixa e d de cada modelo menos os da linha de base, em cada replica"
+cortes = ["limiar", "taxa_global"] # os dois cortes do RF39 (crítica do pacote 9, A2)
+replicas = "as dos 12 intervalos: mesmo sorteio de blocos, mesmo B, mesma semente, mesmas datas"
+nivel = "o mesmo dos 12 intervalos"
+decisao = "fora da regra de decisao e da familia de 12"
 
 [desfecho]
 acaso = 50.0

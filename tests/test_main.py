@@ -262,11 +262,30 @@ def _espalhadas(datas: list[str]) -> dict[str, str]:
 
 
 def _linha_de_base():
-    from test_tabelas_fase_2 import _bloco
-
-    limiar = _bloco("linha_base", "J00", "LREN3", None, 5, 7).assign(parametro="limiar", valor=0.5)
-    global_ = _bloco("linha_base", "J00", "LREN3", None, 8, 4).assign(parametro="taxa_global", valor=0.44)
-    return pd.concat([limiar, global_], ignore_index=True)
+    """Nas linhas dos modelos (como no fluxo real: mesmo treino, mesmas linhas avaliadas; pacote 19, V5 pareada), um
+    escore constante por ativo e janela; `limiar` corta em 0,5 e `taxa_global` num valor por janela. As colunas na ordem
+    das previsões de teste, com `parametro` no fim (`_tag_gravada` lê as duas com o mesmo cabeçalho)."""
+    teste = _teste_dos_quatro()
+    colunas = [*teste.columns, "parametro"]
+    linhas = teste.query("modelo == 'logistica'").drop(columns=["modelo", "valor", "escore", "previsao"])
+    taxas = {("J00", "LREN3"): 0.42, ("J01", "LREN3"): 0.47, ("J00", "BOVA11"): 0.53, ("J01", "BOVA11"): 0.58}
+    escore = [taxas[(j, a)] for j, a in zip(linhas["janela"], linhas["ativo"], strict=True)]
+    partes = []
+    for corte, valor in (
+        ("limiar", [0.5] * len(linhas)),
+        ("taxa_global", linhas["janela"].map({"J00": 0.44, "J01": 0.5})),
+    ):
+        valor = pd.Series(list(valor), index=linhas.index, dtype=float)
+        partes.append(
+            linhas.assign(
+                modelo="linha_base",
+                parametro=corte,
+                valor=valor,
+                escore=escore,
+                previsao=(pd.Series(escore, index=linhas.index) > valor).astype(int),
+            )[colunas]
+        )
+    return pd.concat(partes, ignore_index=True)
 
 
 @pytest.fixture
@@ -580,6 +599,18 @@ def test_pacote_12_passo_4_no_comando_pela_tabela_de_retiradas(fase_2_registrada
     assert (desfechos.drop(index="logistica")["passo"] == "2").all()
 
 
+def _diferenca_so_na_logistica(monkeypatch):
+    """Pacote 19: nos testes em que só os rótulos da logística (e os da linha de base) mudam, a diferença pareada roda
+    só na logística. No fluxo real, os quatro modelos e a linha de base têm as mesmas linhas; a guarda do pareamento,
+    que pararia com os outros três, tem teste em `test_diferenca.py`."""
+    original = comando.diferenca.intervalos_das_diferencas
+    monkeypatch.setattr(
+        comando.diferenca,
+        "intervalos_das_diferencas",
+        lambda teste_, base_, modelos, *a, **k: original(teste_, base_, ["logistica"], *a, **k),
+    )
+
+
 @pytest.mark.rf("RF21", "RF37", "RF16", "RF22")
 def test_a5_retirada_ignorada_no_comando_chega_a_desfechos_e_a_celula(fase_2_registrada, monkeypatch):
     """Crítica do pacote 12, A5 e A3: "sobe" nos dias de alta da logística só em 2018; a retirada de 2018 é ignorada e
@@ -596,6 +627,10 @@ def test_a5_retirada_ignorada_no_comando_chega_a_desfechos_e_a_celula(fase_2_reg
     )
     teste.loc[alta_fora_de_2018, "rotulo"] = 0
     teste.to_csv(saida / "previsoes-teste.csv", index=False, lineterminator="\n")
+    base = comando._previsoes_lidas(saida / "previsoes-linha-de-base.csv")  # os mesmos rótulos na base (pacote 19)
+    base.loc[(base["estado_200"] == "alta") & ~base["data"].str.startswith("2018"), "rotulo"] = 0
+    base.to_csv(saida / "previsoes-linha-de-base.csv", index=False, lineterminator="\n")
+    _diferenca_so_na_logistica(monkeypatch)
     monkeypatch.setattr(comando, "conferir_origem_da_etapa_b", lambda pasta: pasta)  # origem conferida em outro teste
     intervalos_originais, retiradas_originais = comando.intervalo.intervalos, comando.intervalo.retiradas
 
@@ -668,6 +703,7 @@ def test_pacote_11_tipo_de_dia_sem_uma_classe_da_nao_estimavel_de_ponta_a_ponta(
     base.loc[base["estado_200"] == "baixa", "rotulo"] = 0
     base.to_csv(saida / "previsoes-linha-de-base.csv", index=False, lineterminator="\n")
     monkeypatch.setattr(comando, "conferir_origem_da_etapa_b", lambda pasta: pasta)  # origem conferida em outro teste
+    _diferenca_so_na_logistica(monkeypatch)
     comando.main(["--fase", "3", "--medida", str(saida)])
     (fase_3,) = saida.parent.glob("fase3-medida-*")
     tabela = pd.read_csv(fase_3 / "tabela-medida.csv", keep_default_na=False).set_index("modelo")
@@ -683,6 +719,8 @@ def test_pacote_11_tipo_de_dia_sem_uma_classe_da_nao_estimavel_de_ponta_a_ponta(
     desfechos = pd.read_csv(fase_3 / "desfechos.csv", keep_default_na=False).set_index("modelo")
     assert desfechos.loc["logistica", "passo"] == 1 and "baixa com rótulos [0]" in desfechos.loc["logistica", "motivo"]
     assert "Desfecho (RF22, RF36)" in (fase_3 / "relatorio-execucao.md").read_text("utf-8")
+    diferencas = pd.read_csv(fase_3 / comando.diferenca.ARQUIVO, keep_default_na=False)  # V5: sem limites, com motivo
+    assert (diferencas["validas"] == 0).all() and set(diferencas["motivo"]) == {comando.diferenca.SEM_LIMITES}
     with pytest.raises(ValueError, match="sem uma das classes|indefinida"):  # a Fase 2, sem desfecho, continua parando
         comando.main(["--fase", "2", "--medida", str(saida)])
 
@@ -1125,6 +1163,67 @@ def test_pacote_14_fase_3_para_antes_de_ler_a_origem_se_as_verificacoes_do_manif
     assert lidas == [] and len(registros) == linhas and not list(saida.parent.glob("fase3-medida-*"))
 
 
+@pytest.mark.rf("RF39", "RF19")
+def test_pacote_19_fase_3_publica_a_diferenca_modelo_menos_linha_de_base(fase_2_registrada, monkeypatch):
+    """V5 (G10): `diferencas-linha-de-base.csv` com 4 modelos x 2 cortes x 3 medidas, as linhas do RF39 no fim de
+    `verificacoes.csv` (depois das do RF26, com a unidade na nota), a seção do relatório (o nível dos 12 e a tabela com
+    os limites; crítica do pacote 19, A3) e o arquivo no `SHA256SUMS`. Os 12 intervalos e o desfecho não mudam com ela
+    por construção: são calculados antes e não leem a diferença, e ela não altera as previsões que recebe (teste em
+    `test_diferenca.py`; crítica do pacote 19, A4)."""
+    _, _, saida = fase_2_registrada
+    valores = _fase_3_pequena(monkeypatch)
+    comando.main(["--fase", "3", "--medida", str(saida)])
+    (fase_3,) = saida.parent.glob("fase3-medida-*")
+    tabela = pd.read_csv(fase_3 / comando.diferenca.ARQUIVO, keep_default_na=False)
+    modelos = list(pd.read_csv(fase_3 / "tabela-medida.csv")["modelo"])
+    assert list(dict.fromkeys(tabela["modelo"])) == modelos and len(tabela) == 4 * 2 * 3
+    assert list(dict.fromkeys(tabela["linha_de_base"])) == ["linha_base_limiar", "linha_base_taxa_global"]
+    assert (tabela["B"] == valores["intervalo"]["B"]).all() and (tabela["blocos"] == 5).all()
+    intervalos = pd.read_csv(fase_3 / "intervalos.csv")
+    estimativas = intervalos.set_index(["modelo", "medida"])["estimativa"]
+    for linha in tabela.itertuples():
+        assert linha.estimativa_modelo == estimativas[(linha.modelo, linha.medida)]
+    leituras = pd.read_csv(fase_3 / "verificacoes.csv", keep_default_na=False, dtype=str)
+    rf39 = leituras[leituras["medida"].str.startswith("intervalo_diferenca")]
+    assert len(rf39) == len(tabela) and set(rf39["verificacao"]) == {"RF39"}
+    assert rf39.index.min() > leituras[leituras["verificacao"] == "RF26"].index.max()  # no fim, depois do RF26
+    assert rf39.index.max() == leituras.index.max()
+    assert rf39["nota"].str.startswith("em pp; estimativa ").all()  # A3: as linhas antigas do RF39 estão em fração
+    relatorio = (fase_3 / "relatorio-execucao.md").read_text("utf-8")
+    assert "## Diferença modelo − linha de base, fora dos 12 intervalos (RF39; V5, G10)" in relatorio
+    assert relatorio.index("## Verificações de sensibilidade") < relatorio.index("## Diferença modelo")
+    secao = relatorio[relatorio.index("## Diferença modelo") :]
+    assert "`limiar` e `taxa_global`" in secao and "Execução: " in secao
+    q_inf, q_sup = comando.intervalo.nivel(valores)  # A3 (S03): o nível impresso é o dos 12, do manifesto
+    assert f"Nível dos 12 (quantis {q_inf:.6f} e {q_sup:.6f} (alfa 0.05 / (2 x 12)))" in secao.replace("\n", " ")
+    inicio = secao.index("```")
+    tabela_md = secao[inicio : secao.index("```", inicio + 3)]  # A3 (S04, M07): a tabela da seção, com os limites
+    cabecalho = tabela_md.splitlines()[1].split()
+    esperado = ["modelo", "linha_de_base", "medida", "estimativa", "inferior", "superior", "validas", "taxa_descarte"]
+    assert cabecalho[: len(esperado)] == esperado and len(tabela_md.splitlines()) == 2 + len(tabela)
+    assert comando.diferenca.ARQUIVO in (fase_3 / "SHA256SUMS").read_text("utf-8")
+    assert "linha de base" not in " ".join(comando.FORA_FASE_3)
+    fase_2 = (saida / "medida" / "relatorio-execucao.md").read_text("utf-8")
+    assert "## Diferença modelo" not in fase_2 and "V5, pacote 19" in fase_2  # a Fase 2 diz que fica de fora
+    assert not list((saida / "medida").glob(comando.diferenca.ARQUIVO))
+
+
+@pytest.mark.rf("RF39")
+def test_pacote_19_fase_3_para_antes_de_ler_a_origem_se_a_linha_de_base_do_manifesto_mudar(
+    fase_2_registrada, monkeypatch
+):
+    _, registros, saida = fase_2_registrada
+    linhas = len(registros)
+    valores = comando.manifesto.carregar()
+    valores["linha_de_base"]["nivel"] = "95%"
+    monkeypatch.setattr(comando.manifesto, "carregar", lambda: valores)
+    lidas = []
+    monkeypatch.setattr(comando, "conferir_origem_da_etapa_b", lambda pasta: lidas.append(pasta) or pasta)
+    with pytest.raises(ValueError, match=r"\[linha_de_base\] nivel"):
+        comando.main(["--fase", "3", "--medida", str(saida)])
+    assert lidas == [] and len(registros) == linhas and not list(saida.parent.glob("fase3-medida-*"))
+
+
 @pytest.mark.rf("RF25", "RF11")
 def test_pacote_14_previsoes_sem_a_coluna_de_uma_regra_param_antes_do_t9(fase_2_registrada, monkeypatch):
     _, registros, saida = fase_2_registrada
@@ -1171,6 +1270,7 @@ ARQUIVOS_DA_ETAPA_B_FASE_3 = {
     "desfechos.csv",
     "t9.csv",
     "intervalos-blocos-10.csv",
+    "diferencas-linha-de-base.csv",
     "relatorio-execucao.md",
     "SHA256SUMS",
 }

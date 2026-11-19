@@ -293,6 +293,28 @@ def _secao_intervalos(campos: dict) -> list[str]:
         campos["desfechos_md"],
         "",
         *_secao_sensibilidade(campos),
+        *_secao_diferenca(campos),
+    ]
+
+
+def _secao_diferenca(campos: dict) -> list[str]:
+    """Seção do intervalo da diferença modelo − linha de base (V5, G10; pacote 19): leitura, fora da regra de decisão e
+    da família de 12."""
+    return [
+        "## Diferença modelo − linha de base, fora dos 12 intervalos (RF39; V5, G10)",
+        "",
+        "Em cada réplica dos 12 intervalos (o mesmo sorteio de blocos, o mesmo B e a mesma semente do `[intervalo]`,",
+        "sobre as mesmas datas de teste), a AB-alta, a AB-baixa e o d de cada modelo menos os da linha de base do",
+        f'RF39 (a taxa de "sobe" de cada ativo no treino da janela), nos cortes {campos["diferenca_cortes"]}. Modelo',
+        "e linha de base são recontados nas mesmas datas sorteadas (diferença pareada); em árvore e RF, a AB do modelo",
+        f"na réplica é a média das AB por semente. Nível dos 12 ({campos['intervalo_nivel']}), sem entrar na família:",
+        "é leitura, fora da regra de decisão (o passo 2 compara cada AB com 50%, não com a linha de base). Réplica com",
+        "um tipo de dia sem uma das classes é descartada e contada. Estimativas e limites em fração, sem arredondar,",
+        f"em `{campos['diferencas_arquivo']}`; os intervalos publicados (pontos percentuais, duas casas, ao par) nas",
+        f"linhas `intervalo_diferenca_*` do RF39 em `verificacoes.csv`. Execução: {campos['diferencas_execucao']}.",
+        "",
+        campos["diferencas_md"],
+        "",
     ]
 
 

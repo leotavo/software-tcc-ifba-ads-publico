@@ -53,7 +53,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from avaliacao import centragem, congelada, cvm, desfecho, fatores, intervalo, manifesto, obtencao, sensibilidade
+from avaliacao import (
+    centragem,
+    congelada,
+    cvm,
+    desfecho,
+    diferenca,
+    fatores,
+    intervalo,
+    manifesto,
+    obtencao,
+    sensibilidade,
+)
 from avaliacao.cvm import conferir_segunda_fonte, divergencias_da_execucao
 from avaliacao.dados import conferir, ler_zips
 from avaliacao.execucao import (
@@ -120,6 +131,7 @@ FORA_FASE_2 = [
     "teste de estabilidade (pacote 12), T9 e reprodução (pacote 13)",
     "verificações das regras de estado de 100 e 250 e dos blocos de 20 (pacote 14), sobre estas mesmas previsões",
     "tabelas em .tex (Fase 3)",
+    "intervalo da diferença modelo − linha de base (V5, pacote 19; Fase 3)",
     "segunda fonte de proventos (RF04, pacote 17): as linhas sem documento selecionado no IPE ficam com o valor"
     " do portal, sem segunda fonte; contadas no relatório e listadas em cruzamento-proventos.csv",
 ]
@@ -558,11 +570,12 @@ def etapa_b_fase_2(
     Lê só arquivos de `origem` listados no `SHA256SUMS` da etapa A (`conferir_origem_da_etapa_b` vem antes); não treina
     e não importa `modelos`. Grava em `saida`, nunca em `origem`: a tabela da medida, a tabela por ativo, a nota de
     precisão e *recall*, a AB por janela, as verificações, o relatório e o `SHA256SUMS` de `saida`, e uma linha em
-    `execucoes.tsv`. Na Fase 3, também `intervalos.csv`, `replicas.csv`, `retiradas.csv`, `desfechos.csv`, `t9.csv` e
-    `intervalos-blocos-<n>.csv`, as colunas de intervalo, descarte e desfecho da tabela preenchidas e as linhas do
-    RF25 e do RF26 no fim de `verificacoes.csv`; a saída da Fase 2 não muda. Pacote 15: na Fase 3, as duas tabelas
-    em LaTeX, que citam `tag_execucao` quando a etapa B é a da execução congelada. Pacote 18: com
-    `registrar_etapa=False` (a história 6), nenhuma linha vai para `execucoes.tsv`. Devolve a pasta gravada.
+    `execucoes.tsv`. Na Fase 3, também `intervalos.csv`, `replicas.csv`, `retiradas.csv`, `desfechos.csv`, `t9.csv`,
+    `intervalos-blocos-<n>.csv` e `diferencas-linha-de-base.csv` (pacote 19, V5), as colunas de intervalo, descarte e
+    desfecho da tabela preenchidas e as linhas do RF25, do RF26 e das diferenças (RF39) no fim de `verificacoes.csv`; a
+    saída da Fase 2 não muda. Pacote 15: na Fase 3, as duas tabelas em LaTeX, que citam `tag_execucao` quando a etapa
+    B é a da execução congelada. Pacote 18: com `registrar_etapa=False` (a história 6), nenhuma linha vai para
+    `execucoes.tsv`. Devolve a pasta gravada.
     """
     inicio = datetime.now().astimezone()
     resumo = json.loads((origem / "etapa-a.json").read_text("utf-8"))
@@ -618,6 +631,10 @@ def etapa_b_fase_2(
         tabela_blocos.to_csv(saida / _arquivo_dos_blocos(valores), index=False, lineterminator="\n")
         leituras_fase_3 = [alternativas, sensibilidade.linhas_dos_blocos(comparacao, tabela_episodios, estado, valores)]
         extras.update(_extras_da_sensibilidade(alternativas, tabela_episodios, comparacao, segundos_blocos, valores))
+        tabela_diferencas, extras_diferencas = _diferencas_da_fase_3(teste, base, modelos, estado, valores)  # V5
+        tabela_diferencas.to_csv(saida / diferenca.ARQUIVO, index=False, lineterminator="\n")
+        leituras_fase_3.append(diferenca.linhas_de_verificacao(tabela_diferencas))
+        extras.update(extras_diferencas)
         marcas_blocos = sensibilidade.marcas(comparacao)
         retiradas = desfecho.retiradas_com_categoria(tabela_retiradas, tabela_intervalos, valores)  # pacote 12
         retiradas.to_csv(saida / "retiradas.csv", index=False, lineterminator="\n")
@@ -869,6 +886,35 @@ def _intervalos_da_fase_3(
     return tabela_intervalos, replicas, tabela_retiradas, extras, blocos_s
 
 
+COLUNAS_DIFERENCAS_MD = [
+    "modelo",
+    "linha_de_base",
+    "medida",
+    "estimativa",
+    "inferior",
+    "superior",
+    "validas",
+    "taxa_descarte",
+    "motivo",
+]
+
+
+def _diferencas_da_fase_3(
+    teste: pd.DataFrame, base: pd.DataFrame, modelos: list[str], estado: str, valores: dict
+) -> tuple[pd.DataFrame, dict]:
+    """O intervalo da diferença modelo − linha de base (V5, G10; pacote 19), com o tempo, e os campos do relatório."""
+    relogio = time.perf_counter()
+    tabela = diferenca.intervalos_das_diferencas(teste, base, modelos, estado, valores)
+    segundos = time.perf_counter() - relogio
+    cortes = valores["linha_de_base"]["cortes"]
+    return tabela, {
+        "diferenca_cortes": " e ".join(f"`{corte}`" for corte in cortes),
+        "diferencas_md": f"```\n{tabela[COLUNAS_DIFERENCAS_MD].to_string(index=False)}\n```",
+        "diferencas_execucao": f"{segundos:.1f} s",
+        "diferencas_arquivo": diferenca.ARQUIVO,
+    }
+
+
 def _arquivo_dos_blocos(valores: dict) -> str:
     return f"intervalos-blocos-{valores['intervalo']['blocos_sensibilidade']}.csv"
 
@@ -920,6 +966,7 @@ def _conferencias_da_fase_3(valores: dict) -> None:
     intervalo.conferir_estabilidade(valores)  # pacote 12: idem para as retiradas
     centragem.conferir_t9(valores)  # pacote 13: idem para o T9
     sensibilidade.conferir_sensibilidade(valores)  # pacote 14: idem para as verificações
+    diferenca.conferir_linha_de_base(valores)  # pacote 19 (V5): idem para a diferença modelo − linha de base
 
 
 def _linha_registrada(somas: Path, comando: str) -> dict:
