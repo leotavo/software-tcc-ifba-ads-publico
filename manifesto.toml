@@ -21,12 +21,14 @@
 # conferência.
 # Pacote 19 (18/11/2026; G10-B e V5 de 13/11): entra [linha_de_base], o intervalo da diferença modelo - linha de base,
 # com as réplicas e o nível dos 12 intervalos, fora da regra de decisão e da família de 12 (`[intervalo] m` não muda).
+# Pacote 20 (19/11/2026; ADR-0016 do repositório do texto): a tag passa a manifesto-v4, que prova as seleções da Fase 1 e
+# dos quatro modelos refeitas com os campos dos pacotes 16 a 19, antes da execucao-congelada-v2; nenhum outro valor muda.
 
 [estudo]
 objetivo = "descritivo"
 analise = "nao confirmatoria" # não é cega: houve contas preliminares sobre o período de teste
 adr = "ADR-0013"
-tag = "manifesto-v3" # tag anotada exigida antes de rodar 2015 em diante (ADR-0013 §6e, f; ADR-0014; ADR-0015); único lugar do nome
+tag = "manifesto-v4" # tag anotada exigida antes de rodar 2015 em diante (ADR-0013 §6e, f; ADR-0014; ADR-0015; ADR-0016); único lugar do nome
 
 [ativos]
 codigos = ["ABEV3", "EQTL3", "ITSA4", "TOTS3", "LREN3", "PETR4", "BOVA11"]
