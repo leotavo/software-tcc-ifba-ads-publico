@@ -64,7 +64,8 @@ python -m avaliacao --fase 3
   os bytes do manifesto as previsões refeitas têm o SHA-256 das da *tag* (elas gravam o SHA-256 do arquivo lido).
 
 **Tabela de fatores (V3).** `fatores.csv`, na raiz e no git: um fator por provento (somado por data "com" e classe, como no
-ajuste) e por evento de capital, nos seis ativos ajustados, na série inteira de cada um (2010–2025; a ABEV3 desde
+ajuste, com o valor do portal como veio: a tabela confere a coleta, sem as correções da V1b; nas linhas `corrige`, o fator
+aplicado no ajuste difere do da tabela, painel 97, A3) e por evento de capital, nos seis ativos ajustados, na série inteira de cada um (2010–2025; a ABEV3 desde
 11/11/2013), com ativo, data "com", tipo (`provento` ou o tipo de `eventos.csv`) e o fator arredondado a
 `[dados] fatores_algarismos_significativos` (12) algarismos significativos pela regra dos atributos (V2). São 358 fatores
 (coleta de 14/11/2026). O arquivo está preso pelo SHA-256 de `[dados] fatores_sha256` (a tabela só é lida com esses
@@ -105,6 +106,91 @@ fatores só em `--coletar`, `--fatores` e `--historia-6` (A2-A).
   (HTTP 200) e não tem nenhum evento em ações no portal; o BOVA11 não é ação de emissora e não passa por ele.
 - `proventos_b3.csv` (10/10) e `eventos_portal_b3.csv` (07/11): os arquivos da `execucao-congelada-v1`, com os bytes de
   antes; os SHA-256 deles estão no manifesto da *tag* `manifesto-v3`.
+
+### Segunda fonte de proventos (pacote 17, RF04)
+
+Decisões do autor de 13/11/2026 (ADR-0013 §6e do repositório do texto, item (b), V1a e V1b), passo 0 e painel 96 de
+16/11. A segunda fonte é o conjunto IPE da CVM (documentos entregues pela própria emissora): avisos aos acionistas,
+comunicados ao mercado e fatos relevantes. A letra da V1a dizia só avisos; eles cobrem 60% das linhas, e o desvio está
+declarado no ADR.
+
+```bash
+python -m avaliacao --cvm             # baixa o índice IPE (2010 a 2025) e os documentos para dados/cvm-ipe/ e cruza
+python -m avaliacao --cvm --sem-rede  # refaz o cruzamento com o que já está em dados/cvm-ipe/
+```
+
+`--cvm` usa a rede da CVM (`dados.cvm.gov.br` e o ENET em `rad.cvm.gov.br`, que às vezes devolve uma página vazia no
+lugar do arquivo: tenta de novo até `[cvm] tentativas` vezes) e o `pypdf` (4.3.1 na máquina do autor), que só ele importa e
+que ainda não está no `requirements.lock`: instale-o à parte para rodar o `--cvm`. Não é execução registrada.
+
+**O cruzamento versionado é o da máquina do autor** (painel 97, A8): `pypdf` 4.3.1, Python 3.14.4 e os índices IPE
+baixados em 16/11/2026, com os SHA-256 abaixo (o `--cvm` os imprime; o índice do ano corrente é regerado pela CVM).
+Outra versão do `pypdf` ou um índice regerado podem dar outro arquivo, e o `--cvm` grava por cima do versionado. O
+terceiro não precisa refazer o `--cvm`: confere pela execução, que lê os dois arquivos versionados.
+
+```text
+5a59cfe177e36263fe7ba2e722cf45f2f82b5453e516d15d30871e65cfa58be8  ipe_cia_aberta_2010.zip
+d499177fb7ac34708db372582d6a885f11d264cb8add760da2f930958b9cf63d  ipe_cia_aberta_2011.zip
+0118951a04a1eb90b58914e133fd0bef7e98350c1df49d502e10455011a70b80  ipe_cia_aberta_2012.zip
+369ed51fbb1bccf3d4820dc63882b8aad09762aaab084658cd5de9462a874fcd  ipe_cia_aberta_2013.zip
+ec6ac4b2ef19cf69058a4a16fc64efd14bca6c40b50d1ae63ce5647c2ed208bd  ipe_cia_aberta_2014.zip
+35442297cf883e17194d026ec459b406ed14162048f88d8373333ac691404154  ipe_cia_aberta_2015.zip
+b216fc82aa83206d8c7ded8f7841f1ca70572f0d2b10f0655971854ceab179d7  ipe_cia_aberta_2016.zip
+5bdcc18b2c1ef7c5d593633a50d7737e35c22b610fe170dc16384c2d20a1a16b  ipe_cia_aberta_2017.zip
+8bc30f64ec4e2b2ec6805de1fa97afd10d8790d2334a6350b71221661ccdf9ea  ipe_cia_aberta_2018.zip
+1ece808881dc17f09dfaaa5cd81ee5ff9f96cb705f23787f269ebce24450ee55  ipe_cia_aberta_2019.zip
+757704676e462302d7c5234bd48f8ea5fa7a4b2dda7f15b1f882f3025429b910  ipe_cia_aberta_2020.zip
+b5ad4dcc2c0376027a23ed372469feaea11bf0dfd7ac75e2bbe99fd6b8f78ee7  ipe_cia_aberta_2021.zip
+44e4a5bf88efa6696b9150f4b7fde3693cbf7ec79d511b65a62c0135ac674c5d  ipe_cia_aberta_2022.zip
+ef1093983df55399b8ec02255eaa822d941ea797f881d00b8f61f23fb63fb1b0  ipe_cia_aberta_2023.zip
+65878657e487ba86b717e93f112a11cf08faf0356ae245ef6e0e72b0fbac80e2  ipe_cia_aberta_2024.zip
+0c35b84a576da261d075fa07517da8ae42d40153b33de1235e4065d91f0894cd  ipe_cia_aberta_2025.zip
+```
+
+**Regra (V1b, escrita antes do cruzamento, com as emendas de 16/11; tudo em `[cvm]` do manifesto):**
+
+- universo: as linhas da coleta do portal na classe do ativo, com data "com" de 2010 a 2025 (450 na coleta de 14/11);
+  cada linha é identificada pelo SHA-256 dos seus bytes, como em `coleta/linhas-proventos.sha256`;
+- documentos: os da emissora (códigos CVM; a Ambev tem dois) a até 10 dias da aprovação, antes ou depois, lidos em
+  degraus: 1, os avisos; 2, se o 1 não tem documento ou não confere, os comunicados e fatos cujo assunto no índice cita
+  provento (`[cvm] assunto_provento`) ou vem vazio;
+- confere: algum número do texto fica a **menos** de meia unidade da última casa do valor do portal (o empate vai à mão);
+- situações: `confere`, `diverge` e `sem_texto` (vão à conferência manual) e `sem_documento` (nenhum documento
+  selecionado: fica com o valor do portal, sem segunda fonte, contada e listada).
+
+**Arquivos versionados:**
+
+- `cruzamento-proventos.csv` (gravado por `--cvm`): uma linha por linha do universo, sem coluna de valor (com o
+  documento público, a linha do portal, valor e fechamento "com", se recupera por enumeração do SHA-256, como o
+  fechamento já se recupera de `fatores.csv`; painel 97, A5), com a situação, o degrau e o documento que conferiu, os documentos procurados e as duas medidas de acaso: `acaso_vizinho` (o
+  valor com uma unidade a mais ou a menos na última casa também "confere" nos documentos da linha) e `acaso_anterior` (o
+  valor "confere" nos documentos do anúncio anterior da emissora; `repete` quando o próprio portal repete o valor, fora da
+  medida). As medidas só se relatam, por estrato, sem limiar. `documentos` lista os documentos procurados em todos
+  os degraus, também quando a linha confere no degrau 1, e o "anúncio anterior" pode trazer o documento da própria
+  linha (5 dos 24 `acaso_anterior = sim` do cruzamento de 17/11); nenhuma situação nem contagem muda com isso
+  (painel 97, A7).
+- `correcoes-proventos.csv` (à mão, como `eventos.csv`): cada linha `diverge` ou `sem_texto` conferida no documento da
+  emissora; **vale o documento**: `corrige` faz a execução usar o valor do documento (`eventos.ler_proventos`),
+  `confirma` registra que o documento dá o valor do portal e `sem_valor`, que nenhum documento da busca traz o valor
+  (fica o do portal, contada à parte); fonte e documento por linha, e `conferido`. Emenda §5c da regra (painel 97, 18/11):
+  `valor_documento` em formato brasileiro (ponto sem vírgula para); numa linha de JCP, `base` diz se ele é o bruto ou o
+  líquido por ação (com os dois no documento, o bruto; o líquido não leva o `jcp_fator` de novo); `confirma` tem de dar o
+  valor do portal pela §3, pelo portal arredondado às casas do documento ou, com o JCP líquido, por portal × `jcp_fator`,
+  e `corrige` por nenhum dos três (a decisão sai dessa guarda, `cvm.propor_decisao`, e a execução para numa correção
+  incoerente ou de outra linha); uma correção sem a sua linha na coleta lida para a leitura.
+- **Presos pelo SHA-256 no manifesto** (painel 97, A2), que o *commit* da execução prende: `[cvm] cruzamento_sha256` e
+  `[cvm] regra_sha256` (os parâmetros de `[cvm]` em forma canônica; o universo se confere linha a linha e o código fica
+  preso pelo *commit*), exigidos sempre, gravados depois de um `--cvm --sem-rede` que reproduziu o cruzamento de 17/11
+  byte a byte (18/11); `[eventos] correcoes_sha256`, depois da última linha conferida e antes da seleção do pacote 20,
+  exigido pela Fase 1, pela seleção, pela etapa A e pelo `--congelar`.
+
+**Na execução:** a Fase 1, a seleção da Fase 2 (painel 97, A3) e a etapa A param antes de qualquer cálculo se o
+cruzamento não tiver exatamente as linhas do universo ou se faltar conferência
+(`cvm.conferir_segunda_fonte`), grava `divergencias-proventos.csv` (as linhas que não conferem, com o valor do portal,
+fora da *tag*) e põe as contagens, os estratos e as medidas de acaso no relatório.
+
+**O que a segunda fonte não confere:** a data "com" e o tipo do provento (só o valor escrito num documento perto da
+aprovação). Ela é independente da B3 no canal e na transcrição, não na origem: o aviso nasce da mesma emissora.
 
 ### A coleta do portal (`coleta/`)
 

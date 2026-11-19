@@ -493,6 +493,8 @@ def test_comparar_com_a_tag_aceita_so_o_relatorio_mascarado(tmp_path):
         ["--historia-6", "congelada", "--baixar"],
         ["--sem-rede"],
         ["--fatores", "--sem-rede"],
+        ["--cvm", "--fase", "3"],  # pacote 17 (painel 97, A9: M09 da crítica 17)
+        ["--cvm", "--fatores"],
     ],
 )
 def test_opcoes_do_pacote_18_vao_sozinhas(argumentos):

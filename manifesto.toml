@@ -15,6 +15,10 @@
 # Pacote 18 (16/11/2026; G4, alternativa C, e V3): entram `[dados] cotahist_endereco`, `fatores`, `fatores_sha256` e
 # `fatores_algarismos_significativos`. A coleta do portal com outros bytes passa pela tabela de fatores só em
 # `--coletar`, `--fatores` e `--historia-6`; as execuções exigem os bytes de [dados.sha256] (A2-A da crítica 18).
+# Pacote 17 (16/11/2026; G2-C, V1a e V1b de 13/11; passo 0 e painel 96): entram [cvm] e `[eventos] correcoes`. A
+# segunda fonte de proventos deixa de ser limitação (ADR-0013 §6e, item (b) de 13/11, supersede o ADR-0014): o IPE da
+# CVM, cruzado por `--cvm` pela regra V1b escrita antes do cruzamento; a execução aplica as correções e para se faltar
+# conferência.
 
 [estudo]
 objetivo = "descritivo"
@@ -163,6 +167,8 @@ jcp_fator = 0.85 # 1 - IRRF de 15% sobre o JCP
 jcp_fonte = "Lei 9.249/1995, art. 9, par. 2: imposto de renda retido na fonte de 15% sobre o JCP pago ou creditado, aliquota de todo o periodo 2010-2025"
 fonte_primaria = "coleta de 14/11/2026 no portal de empresas listadas da B3 (dados/proventos_b3-2026-11-14.csv)" # V4; até a -v1, a de 10/10/2026
 capital = "eventos.csv" # desdobramentos, grupamentos e bonificações, com fonte; no git (03/11/2026, pacote 2)
+correcoes_sha256 = "52adba80e2f3b3e8f33d3337304ba66a6e556dcb368cd7a0d3995b314cb1d2de" # painel 97, A2: depois da última linha conferida (18/11/2026); a execução registrada e o --congelar a exigem
+correcoes = "correcoes-proventos.csv" # V1b (pacote 17): linha do portal conferida à mão no documento da emissora; "corrige" usa o valor do documento; no git
 tolerancia_razao = 0.03 # razão abertura "ex" / fechamento "com" contra o fator do evento (03/11/2026, pacote 2)
 # Pacote 6a (07/11/2026, ADR-0014 do repositório do texto): campos acrescentados; nenhum valor acima mudou.
 tipos_provento = ["DIVIDENDO", "JRS CAP PROPRIO", "RENDIMENTO", "REST CAP DIN"] # lista fechada; outro tipo para a execução
@@ -195,6 +201,31 @@ cisao_isenta_razao = true # a cisão fura a tolerância da razão (+6,57% na EQT
 
 [eventos.cisao] # fator decidido pelo autor em 07/11/2026 (painel 86, B2 adotado); a razão de abertura desvia +6,57% (isenta)
 EQTL3 = { data_com = "24/08/2010", fator = 0.591, base = "fechamento EQTL3 ex / (fechamento EQTL3 ex + fechamento RDTR3 ex)" }
+
+[cvm] # Pacote 17 (RF04): segunda fonte de proventos no IPE da CVM; regra V1b em docs/pesquisa/regra-v1b-pacote-17-2026-11-16.md (repositório do texto)
+indice_endereco = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC/IPE/DADOS/ipe_cia_aberta_{ano}.zip"
+indice = "ipe_cia_aberta_{ano}.zip" # índice anual de documentos (CSV ; em cp1252), por ano de entrega
+pasta = "cvm-ipe" # dentro de [dados] pasta, fora do git: índices e documentos/
+codificacao = "cp1252"
+anos_indice = [2010, 2025]
+categorias = ["Aviso aos Acionistas", "Comunicado ao Mercado", "Fato Relevante"] # passo 0 e painel 96 (16/11/2026): desvio declarado da letra da V1a, que dizia só avisos
+janela_dias = 10 # bilateral: Data_Referencia do documento a até 10 dias corridos da dateApproval da linha
+# Seleção decidida pela rodada 2 do painel 96 (alternativa E, 16/11/2026; o autor fez o líder decidir): degrau 1, os avisos;
+# degrau 2, lido se o 1 não tem documento ou não confere, os comunicados e fatos cujo Assunto no índice casa com
+# assunto_provento (sem caixa) ou vem vazio.
+degraus = [
+    { categorias = ["Aviso aos Acionistas"], assunto = false },
+    { categorias = ["Comunicado ao Mercado", "Fato Relevante"], assunto = true },
+]
+assunto_provento = "divid|juros|jcp|provent|remunera|capital pr"
+assunto_vazio_conta = true
+medidas_de_acaso = true # E: valor vizinho e anúncio anterior, só relatados, por estrato, sem limiar (indicador de especificidade, não taxa de erro)
+tentativas = 5 # o ENET devolve às vezes uma página HTML vazia no lugar do arquivo (passo 0)
+espera_s = 2.0
+cruzamento = "cruzamento-proventos.csv" # gravado por --cvm; no git, sem coluna de valor (SHA-256 da linha; com o documento público, a linha do portal se recupera por enumeração: painel 97, A5): todas as linhas, a situação e o documento que conferiu (painel 96)
+cruzamento_sha256 = "b1e2b7fae50c876212e882b60b942a0543b755da65eca61ee429dd693e2f60dd" # painel 97, A2 (X de J2): exigido sempre; o --cvm --sem-rede de 18/11/2026 reproduziu o arquivo de 17/11 byte a byte
+regra_sha256 = "46abcd4fea924872bae963d825f7522ee6d9f776053ad407b75c96330877079b" # SHA-256 desta seção em forma canônica (cvm.regra_sha256), sem as duas chaves de SHA-256; o --cvm o imprime
+codigos = { ABEV3 = ["18112", "23264"], EQTL3 = ["20010"], ITSA4 = ["7617"], LREN3 = ["8133"], PETR4 = ["9512"], TOTS3 = ["19992"] } # códigos CVM; a Ambev com os dois (a antiga, Companhia de Bebidas das Américas, e a atual), procurados em toda data (regra §2 emendada em 18/11/2026, painel 97, A7; sem efeito nos dados: crítica 17, S3)
 
 [t9]
 ativo = "LREN3"
