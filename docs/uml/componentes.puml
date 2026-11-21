@@ -1,0 +1,125 @@
+@startuml componentes
+!include estilo.iuml
+title Diagrama de componentes — pacote avaliacao (os 21 módulos de src/avaliacao; o ~__init~__.py só tem a docstring)
+
+interface "python -m avaliacao" as CLI
+
+package "avaliacao" {
+  component "~__main~__\n(comando único)" as main
+
+  package "Configuração" {
+    component "manifesto\n(RF28)" as manifesto
+  }
+
+  package "Dados e conferência" {
+    component "dados\n(RF01)" as dados
+    component "obtencao\n(G4)" as obtencao
+    component "eventos\n(RF02, RF03, RF05)" as eventos
+    component "cvm\n(RF04)" as cvm
+    component "fatores\n(V3)" as fatores
+  }
+
+  package "Etapa A: dados → previsões" {
+    component "alvo\n(RF06)" as alvo
+    component "atributos\n(RF07, RF32)" as atributos
+    component "estado\n(RF08)" as estado
+    component "particao\n(RF09, RF10)" as particao
+    component "modelos\n(RF12, RF14, RF34)" as modelos
+    component "execucao\n(RF11, RF28, RF33, RNF7; G2)" as execucao
+  }
+
+  package "Etapa B: previsões → saídas (não importa modelos)" as EtapaB {
+    component "medida\n(RF13, RF15–RF18,\nRF23, RF24, RF27, RF39, RF40)" as medida
+    component "intervalo\n(RF19–RF21, RF35,\nRF37, RF38, RF42)" as intervalo
+    component "desfecho\n(RF22, RF36)" as desfecho
+    component "centragem\n(RF31)" as centragem
+    component "sensibilidade\n(RF25, RF26)" as sensibilidade
+    component "diferenca\n(RF39)" as diferenca
+    component "saidas\n(RF16, RF17, RF29, RF30)" as saidas
+  }
+
+  package "Execução congelada" {
+    component "congelada\n(RNF1, RNF3; G4 de 08/11)" as congelada
+  }
+}
+
+component "pandas 3.0.2" as pandas <<biblioteca>>
+component "NumPy 2.4.4" as numpy <<biblioteca>>
+component "scikit-learn 1.8.0" as sklearn <<biblioteca>>
+component "pypdf 4.3.1\n(só ~--cvm; fora do\nrequirements.lock)" as pypdf <<biblioteca>>
+
+CLI - main
+
+' __main__ (14 imports: sete módulos e o pacote inteiro da etapa B)
+main ..> manifesto
+main ..> dados
+main ..> obtencao
+main ..> cvm
+main ..> fatores
+main ..> execucao
+main ..> congelada
+main ..> EtapaB
+
+' Dados e conferência
+obtencao ..> manifesto
+obtencao ..> dados
+obtencao ..> fatores
+eventos ..> manifesto
+eventos ..> cvm : <<import tardio>>
+cvm ..> eventos
+cvm ..> pypdf : <<import tardio>>
+fatores ..> manifesto
+fatores ..> eventos
+fatores ..> atributos
+
+' Etapa A
+alvo ..> dados
+atributos ..> dados
+modelos ..> particao
+modelos ..> sklearn : <<import tardio>>
+execucao ..> manifesto
+execucao ..> dados
+execucao ..> eventos
+execucao ..> fatores
+execucao ..> alvo
+execucao ..> atributos
+execucao ..> estado
+execucao ..> particao
+execucao ..> modelos
+execucao ..> medida
+
+' Etapa B
+medida ..> estado
+intervalo ..> estado
+desfecho ..> estado
+desfecho ..> intervalo
+centragem ..> estado
+centragem ..> medida
+centragem ..> intervalo
+centragem ..> desfecho
+sensibilidade ..> estado
+sensibilidade ..> medida
+sensibilidade ..> intervalo
+sensibilidade ..> desfecho
+diferenca ..> estado
+diferenca ..> medida
+diferenca ..> intervalo
+diferenca ..> desfecho
+saidas ..> intervalo
+
+' Execução congelada
+congelada ..> saidas
+
+avaliacao ..> pandas
+avaliacao ..> numpy
+
+legend bottom
+  Seta tracejada = dependência UML: o módulo de origem importa o de destino (import de src/avaliacao,
+  conferido pela árvore sintática do código). A seta do ~__main~__ para o pacote da etapa B: importa os sete módulos dele. Da etapa B, só as constantes ALTA e BAIXA vêm de estado.
+  "Import tardio": dentro de uma função (eventos ← cvm, para não formar ciclo na carga; modelos só carrega
+  o scikit-learn ao treinar; cvm só carrega o pypdf ao ler um PDF). pandas em 19 dos 21 módulos, NumPy em 9.
+  Entre parênteses, requisitos do PLANO §1. G2: porta do registro de execuções (PLANO §8). G4 em congelada:
+  o que vai na tag (decisão de 08/11/2026, PLANO §8); G4 em obtencao e V3 em fatores: reprodução por terceiro e
+  tabela de fatores (decisões de 13/11/2026, PLANO §13.1).
+endlegend
+@enduml

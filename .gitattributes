@@ -18,3 +18,9 @@ fatores.csv -text
 # Segunda fonte de proventos (pacote 17, V1b): lidos pela execução, mesmos bytes em qualquer máquina.
 correcoes-proventos.csv -text
 cruzamento-proventos.csv -text
+
+# Diagramas UML (painel 107): fonte e SVG com os mesmos bytes em qualquer máquina.
+docs/uml/*.puml -text
+docs/uml/*.iuml -text
+docs/uml/*.svg -text
+docs/uml/*.png binary

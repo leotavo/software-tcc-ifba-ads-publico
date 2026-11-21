@@ -1,0 +1,9 @@
+' Estilo comum aos quatro diagramas UML (docs/uml/). Preto e branco, para imprimir no PDF do TCC.
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 12
+skinparam titleFontSize 14
+skinparam legendFontSize 11
+skinparam noteFontSize 11
+skinparam componentStyle uml2

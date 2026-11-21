@@ -1,0 +1,62 @@
+@startuml implantacao
+!include estilo.iuml
+title Diagrama de implantação — onde o software roda e o que lê e grava
+left to right direction
+
+node "Computador do pesquisador\nou do reprodutor" as PC <<device>> {
+  node "Python 3.14.4" as PY <<executionEnvironment>> {
+    artifact "pacote avaliacao\n(src/avaliacao, 21 módulos\ne o ~__init~__.py)" as PKG
+    artifact "numpy 2.4.4, pandas 3.0.2,\nscikit-learn 1.8.0\n(requirements.lock);\npypdf 4.3.1 (só ~--cvm)" as LIBS
+  }
+  artifact "git" as GITC <<executable>>
+  folder "clone do repositório (no git)" as CLONE {
+    artifact "manifesto.toml" as MAN
+    artifact "eventos.csv, fatores.csv,\ncorrecoes-proventos.csv,\ncruzamento-proventos.csv" as CSVS
+    artifact "execucoes.tsv" as TSV
+    artifact "coleta/\n(coletores do portal)" as COLETA
+    artifact "congelada/\n(conteúdo da tag:\nprevisões sem rótulo)" as CONG
+  }
+  folder "dados/ (fora do git)" as DADOS {
+    artifact "COTAHIST_A2010.ZIP\na COTAHIST_A2025.ZIP" as ZIPS
+    artifact "proventos_b3-2026-11-14.csv,\neventos_portal_b3-2026-11-14.csv" as PORTAL
+    artifact "cvm-ipe/\n(índice e documentos)" as IPE
+  }
+  folder "saidas/ (fora do git)" as SAIDAS {
+    artifact "fase3-<início>-<commit>/\n(previsões, tabelas,\nrelatório, SHA256SUMS)" as EXEC
+  }
+}
+
+node "Servidor git\n(GitHub, repositório privado)" as GH <<device>> {
+  artifact "tags manifesto-v4 e\nexecucao-congelada-v2" as TAGS
+}
+
+node "B3" as B3 <<device>> {
+  artifact "séries históricas\n(COTAHIST anual)" as SERIES
+  artifact "portal de empresas\nlistadas" as PORTALB3
+}
+
+node "CVM — dados abertos" as CVM <<device>> {
+  artifact "IPE\n(ipe_cia_aberta_<ano>.zip\ne documentos)" as IPECVM
+}
+
+PKG ..> LIBS : <<import>>
+GITC <.. PKG : <<subprocess>>
+PKG ..> MAN : <<lê>>
+PKG ..> CSVS : <<lê, grava>>
+PKG ..> COLETA : <<executa>>
+PKG ..> CONG : <<lê, grava>>
+PKG ..> TSV : <<grava>>
+PKG ..> DADOS : <<lê, grava>>
+PKG ..> SAIDAS : <<grava>>
+
+PC -- GH : <<HTTPS>>\ngit ls-remote (RNF7)
+PC -- B3 : <<HTTPS>>\n~--baixar, ~--coletar
+PC -- CVM : <<HTTPS>>\n~--cvm
+
+legend bottom
+  Sem banco de dados, sem servidor próprio e sem interface gráfica (PLANO §2): um processo Python por comando.
+  dados/ e saidas/ ficam fora do git (.gitignore): direitos da B3 e tamanho; o manifesto guarda nome e SHA-256
+  de cada arquivo de dados/ (RF28). A rede só é usada por ~--baixar, ~--coletar, ~--cvm e pela conferência da tag
+  do manifesto no servidor antes de rodar 2015 em diante (RNF7).
+endlegend
+@enduml
