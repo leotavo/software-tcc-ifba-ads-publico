@@ -73,7 +73,7 @@ mesmo SHA-256 (conferido nos diagramas que não mudaram entre duas execuções).
 
 | Render (21/11/2026) | SHA-256 |
 |---|---|
-| `casos-de-uso.svg` | `f07c97c162ca89540e1afb4a4cd3a664e45585793f4c090d406f41bbba4cd070` |
-| `componentes.svg` | `764ba254ec2669eef4da140ebe90904989cddc4dd3d2e6801c1d84991d90827d` |
-| `implantacao.svg` | `2ec25d8f9cfe3aa69209e14eaf9b2f13eed33a130bd3e197eba77f0403775da3` |
-| `classes-conceitual.svg` | `6985f25f842ef14abf61f130ab6539196f6b9175daa211f21ead0d7f5d19d872` |
+| `casos-de-uso.svg` | `52aa1c832f5c861dcd241c0084bdd755b434e232477e2775aa13cc4909aabb09` |
+| `componentes.svg` | `3f19d1c6e097af1c727be706ae9b23aaaf649c055a17daec4119c957a301deb8` |
+| `implantacao.svg` | `7209076369e179693d8a96ecf678b27ecac0457367e73ae1fe940558f3a28b5f` |
+| `classes-conceitual.svg` | `086cbc82e3f09735711a8f5b44a12d14f5abc2b71bab2d77362ad82b6d6a73d9` |

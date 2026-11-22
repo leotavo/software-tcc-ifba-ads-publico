@@ -13,10 +13,10 @@ package "avaliacao" {
 
   package "Dados e conferência" {
     component "dados\n(RF01)" as dados
-    component "obtencao\n(G4)" as obtencao
+    component "obtencao" as obtencao
     component "eventos\n(RF02, RF03, RF05)" as eventos
     component "cvm\n(RF04)" as cvm
-    component "fatores\n(V3)" as fatores
+    component "fatores" as fatores
   }
 
   package "Etapa A: dados → previsões" {
@@ -25,7 +25,7 @@ package "avaliacao" {
     component "estado\n(RF08)" as estado
     component "particao\n(RF09, RF10)" as particao
     component "modelos\n(RF12, RF14, RF34)" as modelos
-    component "execucao\n(RF11, RF28, RF33, RNF7; G2)" as execucao
+    component "execucao\n(RF11, RF28, RF33, RNF7)" as execucao
   }
 
   package "Etapa B: previsões → saídas (não importa modelos)" as EtapaB {
@@ -39,7 +39,7 @@ package "avaliacao" {
   }
 
   package "Execução congelada" {
-    component "congelada\n(RNF1, RNF3; G4 de 08/11)" as congelada
+    component "congelada\n(RNF1, RNF3)" as congelada
   }
 }
 
@@ -118,8 +118,7 @@ legend bottom
   conferido pela árvore sintática do código). A seta do ~__main~__ para o pacote da etapa B: importa os sete módulos dele. Da etapa B, só as constantes ALTA e BAIXA vêm de estado.
   "Import tardio": dentro de uma função (eventos ← cvm, para não formar ciclo na carga; modelos só carrega
   o scikit-learn ao treinar; cvm só carrega o pypdf ao ler um PDF). pandas em 19 dos 21 módulos, NumPy em 9.
-  Entre parênteses, requisitos do PLANO §1. G2: porta do registro de execuções (PLANO §8). G4 em congelada:
-  o que vai na tag (decisão de 08/11/2026, PLANO §8); G4 em obtencao e V3 em fatores: reprodução por terceiro e
-  tabela de fatores (decisões de 13/11/2026, PLANO §13.1).
+  Entre parênteses, os requisitos (RF, RNF) do documento de requisitos. obtencao baixa e coleta os dados para quem
+  reproduz o estudo; fatores confere uma coleta pela tabela de fatores.
 endlegend
 @enduml

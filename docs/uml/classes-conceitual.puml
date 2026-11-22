@@ -137,7 +137,7 @@ Execucao "1" -- "0..*" Previsao : grava >
 Execucao "0..*" -down- "1" Manifesto : confere a tag de >
 
 legend bottom
-  Modelo conceitual (ADR-0013 §6d): no código, as entidades são linhas de tabelas (DataFrame do pandas e
+  Modelo conceitual: no código, as entidades são linhas de tabelas (DataFrame do pandas e
   arquivos CSV/TSV), tuplas e dicionários, não classes. Onde cada uma mora:
   |= Entidade |= No código |
   | Ativo | [ativos] codigos do manifesto; coluna ativo |

@@ -28,7 +28,7 @@ rectangle "Software de avaliação (src/avaliacao)" {
 
   usecase "Conferir a tag do\nmanifesto no servidor\n(RNF7)" as UCtag
   usecase "Conferir os arquivos pelo\nSHA-256 do manifesto\n(RF28)" as UCsha
-  usecase "Registrar a execução\nem execucoes.tsv (G2)" as UCreg
+  usecase "Registrar a execução\nem execucoes.tsv" as UCreg
 }
 
 Rep --> UC01
@@ -71,8 +71,7 @@ UC09 ..> UCreg : <<include>>
 
 legend bottom
   O Pesquisador herda os casos do Reprodutor (generalização). Os casos do Reprodutor são os cinco da receita
-  de reprodução por terceiro do README e a escolha das configurações (história 4), que não exige a tag.
-  Entre parênteses, os requisitos que cada caso acrescenta (PLANO §1: RF, RNF, histórias); G2 é a porta do
-  registro de execuções (PLANO §8). A tabela caso → requisito → módulo está em docs/uml/README.md.
+  de reprodução por terceiro do README do repositório e a escolha das configurações (história 4), que não exige a tag.
+  Entre parênteses, os requisitos que cada caso acrescenta (RF, RNF e histórias do documento de requisitos).
 endlegend
 @enduml

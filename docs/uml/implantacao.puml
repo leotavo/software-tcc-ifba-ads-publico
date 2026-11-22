@@ -54,7 +54,7 @@ PC -- B3 : <<HTTPS>>\n~--baixar, ~--coletar
 PC -- CVM : <<HTTPS>>\n~--cvm
 
 legend bottom
-  Sem banco de dados, sem servidor próprio e sem interface gráfica (PLANO §2): um processo Python por comando.
+  Sem banco de dados, sem servidor próprio e sem interface gráfica: um processo Python por comando.
   dados/ e saidas/ ficam fora do git (.gitignore): direitos da B3 e tamanho; o manifesto guarda nome e SHA-256
   de cada arquivo de dados/ (RF28). A rede só é usada por ~--baixar, ~--coletar, ~--cvm e pela conferência da tag
   do manifesto no servidor antes de rodar 2015 em diante (RNF7).
