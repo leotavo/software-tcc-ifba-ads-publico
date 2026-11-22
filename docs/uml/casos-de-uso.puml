@@ -1,0 +1,77 @@
+@startuml casos-de-uso
+!include estilo.iuml
+title Diagrama de casos de uso — software de avaliação (comando único python -m avaliacao)
+left to right direction
+
+actor "Reprodutor\n(orientador, banca\nou leitor com acesso)" as Rep
+actor "Pesquisador\n(autor)" as Pes
+actor "B3\n(séries históricas e\nportal de empresas)" as B3 <<sistema>>
+actor "CVM\n(dados abertos, IPE)" as CVM <<sistema>>
+actor "Servidor git\n(GitHub, privado)" as Git <<sistema>>
+
+Pes --|> Rep
+
+rectangle "Software de avaliação (src/avaliacao)" {
+  usecase "Baixar o COTAHIST\n~--baixar\n(RF01, RF28)" as UC01
+  usecase "Coletar proventos e eventos\ndo portal da B3\n~--coletar [~--sem-rede]\n(RF02, RF28)" as UC02
+  usecase "Conferir a coleta pela\ntabela de fatores\n~--fatores (RF28)" as UC03
+  usecase "Reconferir a tag com\nos dados da B3\n~--historia-6 (história 6)" as UC04
+  usecase "Rodar o estudo\n(execução congelada)\n~--fase 3 (RNF1; história 1)" as UC05
+
+  usecase "Escolher as configurações\nsem ler 2015 em diante\n~--fase 1|2 ~--ate-selecao\n(RF10, RF13, RF30; história 4)" as UC06
+  usecase "Rodar a Fase 1\n(LREN3 × logística)\n~--fase 1 (RF15, RF16, RF29)" as UC07
+  usecase "Rodar a Fase 2\n(quatro modelos, 22 janelas)\n~--fase 2 (RF09–RF18, RF23,\nRF24, RF27, RF33, RF34, RF40)" as UC08
+  usecase "Refazer só a etapa B\n~--fase 2|3 ~--medida PASTA\n(RF19–RF22, RF25, RF26, RF31,\nRF35–RF39, RF42; história 5)" as UC09
+  usecase "Comparar duas\nexecuções congeladas\n~--comparar A B (RNF1)" as UC10
+  usecase "Gravar o conteúdo da tag\n(previsões sem rótulo)\n~--congelar A B (RNF3)" as UC11
+  usecase "Cruzar os proventos com\na segunda fonte\n~--cvm [~--sem-rede] (RF04)" as UC12
+
+  usecase "Conferir a tag do\nmanifesto no servidor\n(RNF7)" as UCtag
+  usecase "Conferir os arquivos pelo\nSHA-256 do manifesto\n(RF28)" as UCsha
+  usecase "Registrar a execução\nem execucoes.tsv" as UCreg
+}
+
+Rep --> UC01
+Rep --> UC02
+Rep --> UC03
+Rep --> UC04
+Rep --> UC05
+Rep --> UC06
+
+Pes --> UC07
+Pes --> UC08
+Pes --> UC09
+Pes --> UC10
+Pes --> UC11
+Pes --> UC12
+
+UC01 --> B3
+UC02 --> B3
+UC12 --> CVM
+UCtag --> Git
+
+UC01 ..> UCsha : <<include>>
+UC03 ..> UCsha : <<include>>
+UC12 ..> UCsha : <<include>>
+UC04 ..> UCtag : <<include>>
+UC04 ..> UCsha : <<include>>
+UC05 ..> UCtag : <<include>>
+UC05 ..> UCsha : <<include>>
+UC05 ..> UCreg : <<include>>
+UC06 ..> UCsha : <<include>>
+UC06 ..> UCreg : <<include>>
+UC07 ..> UCtag : <<include>>
+UC07 ..> UCsha : <<include>>
+UC07 ..> UCreg : <<include>>
+UC08 ..> UCtag : <<include>>
+UC08 ..> UCsha : <<include>>
+UC08 ..> UCreg : <<include>>
+UC09 ..> UCtag : <<include>>
+UC09 ..> UCreg : <<include>>
+
+legend bottom
+  O Pesquisador herda os casos do Reprodutor (generalização). Os casos do Reprodutor são os cinco da receita
+  de reprodução por terceiro do README do repositório e a escolha das configurações (história 4), que não exige a tag.
+  Entre parênteses, os requisitos que cada caso acrescenta (RF, RNF e histórias do documento de requisitos).
+endlegend
+@enduml

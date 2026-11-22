@@ -1,0 +1,156 @@
+@startuml classes-conceitual
+!include estilo.iuml
+title Diagrama de classes — modelo de domínio CONCEITUAL (o código não define estas classes)
+hide circle
+hide methods
+hide empty members
+skinparam nodesep 110
+skinparam ranksep 70
+
+class Ativo {
+  codigo
+}
+note right of Ativo
+  sete ativos: ABEV3, EQTL3, ITSA4,
+  TOTS3, LREN3, PETR4 e BOVA11
+end note
+
+class "Pregão" as Pregao {
+  data
+  abertura
+  maxima
+  minima
+  fechamento
+}
+
+class Evento {
+  data_com
+  tipo
+  fator
+  fonte
+}
+
+class "Ativo-dia" as AtivoDia {
+  data
+  fechamento_ajustado
+  rotulo
+  fim_rotulo
+  atributos
+}
+
+class "Estado do dia" as Estado {
+  data
+  estado_200
+  estado_100
+  estado_250
+}
+
+class "Janela de teste" as Janela {
+  nome
+  inicio
+  fim
+}
+
+class "Origem de validação" as Validacao {
+  ano
+}
+
+class Modelo {
+  nome
+}
+
+class Tentativa {
+  parametro
+  valor
+  ab_media_validacoes
+}
+
+class "Previsão" as Previsao {
+  semente
+  escore
+  previsao
+  eventos_sha256
+  proventos_sha256
+}
+
+class Medida {
+  ab_alta
+  ab_baixa
+  d
+}
+
+class Intervalo {
+  medida
+  limite_inferior
+  limite_superior
+  replicas_descartadas
+}
+
+class "Retirada de um ano" as Retirada {
+  ano
+  situacao
+  categoria
+}
+
+class Desfecho {
+  categoria
+}
+
+class "Execução" as Execucao {
+  inicio
+  fim
+  commit
+  comando
+  saida_sha256
+}
+
+class Manifesto {
+  tag
+}
+
+Ativo "1" -- "0..*" Pregao : negocia >
+Ativo "1" -left- "0..*" Evento
+Ativo "1" -- "0..*" AtivoDia : tem >
+AtivoDia "0..*" -- "1" Estado : classificado por >
+Ativo "1" -- "0..*" Estado : referência de >
+note on link
+  {codigo = BOVA11}
+end note
+AtivoDia "0..1" -right- "1" Pregao
+
+Modelo "1" *-- "3" Tentativa : grade >
+Tentativa "0..*" -- "2" Validacao : avaliada em >
+Modelo "1" -- "1" Tentativa : escolhida >
+
+Previsao "0..*" -- "1" AtivoDia : prevê o rótulo de >
+Previsao "0..*" -down- "1" Janela : treinada antes de >
+Previsao "0..*" -- "1" Tentativa : feita com >
+
+Modelo "1" -right- "1" Medida : medido por >
+Modelo "1" -down- "3" Intervalo : tem >
+Modelo "1" -down- "11" Retirada : testado por >
+Modelo "1" -right- "1" Desfecho : recebe >
+Desfecho ..> Intervalo : decidido por
+Desfecho ..> Retirada : rebaixado por
+
+Execucao "1" -- "0..*" Previsao : grava >
+Execucao "0..*" -down- "1" Manifesto : confere a tag de >
+
+legend bottom
+  Modelo conceitual: no código, as entidades são linhas de tabelas (DataFrame do pandas e
+  arquivos CSV/TSV), tuplas e dicionários, não classes. Onde cada uma mora:
+  |= Entidade |= No código |
+  | Ativo | [ativos] codigos do manifesto; coluna ativo |
+  | Pregão | linhas do painel bruto lido do COTAHIST (dados.ler_zips): ativo, data e os quatro preços |
+  | Evento | linhas de eventos.csv (capital) e da coleta de proventos em dados/ (eventos.py) |
+  | Ativo-dia | linhas do painel ajustado (execucao.montar_painel): rótulo, fim_rotulo, atributos |
+  | Estado do dia | colunas estado_200, estado_100 e estado_250 (estado.py; média do BOVA11) |
+  | Janela, Origem | tuplas Corte = (início, fim) de particao.py: J00 a J21; 2013 e 2014 |
+  | Modelo, Tentativa | [grade.<modelo>] do manifesto (3 valores × 4 modelos = 12) e selecao.csv |
+  | Previsão | linhas de previsoes-teste.csv.gz (RF11): uma por ativo, data, janela, modelo e semente |
+  | Medida, Intervalo | linhas da tabela da medida: AB-alta, AB-baixa e d; 4 modelos × 3 = 12 intervalos |
+  | Retirada, Desfecho | linhas de retiradas.csv; um dos seis desfechos por modelo (desfecho.DESFECHOS) |
+  | Execução | uma linha de execucoes.tsv |
+  | Manifesto | manifesto.toml, lido como dicionário por manifesto.carregar() |
+endlegend
+@enduml
