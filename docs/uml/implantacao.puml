@@ -26,7 +26,7 @@ node "Computador do pesquisador\nou do reprodutor" as PC <<device>> {
   }
 }
 
-node "Servidor git\n(GitHub, repositório privado)" as GH <<device>> {
+node "Servidor git\n(GitHub, repositório público)" as GH <<device>> {
   artifact "tags manifesto-v4 e\nexecucao-congelada-v2" as TAGS
 }
 
