@@ -7,7 +7,7 @@ actor "Reprodutor\n(orientador, banca\nou leitor com acesso)" as Rep
 actor "Pesquisador\n(autor)" as Pes
 actor "B3\n(séries históricas e\nportal de empresas)" as B3 <<sistema>>
 actor "CVM\n(dados abertos, IPE)" as CVM <<sistema>>
-actor "Servidor git\n(GitHub, privado)" as Git <<sistema>>
+actor "Servidor git\n(GitHub, público)" as Git <<sistema>>
 
 Pes --|> Rep
 
