@@ -1,8 +1,8 @@
-# Renderiza os quatro diagramas UML de docs/uml/ (painel 107, X3): Graphviz portátil, sem Smetana.
+# Renderiza os quatro diagramas UML de docs/uml/: Graphviz portátil, sem Smetana.
 # Confere o SHA-256 do jar, testa o Graphviz e a sintaxe, e grava ao lado de cada .puml o SVG (versionado) e o PNG a
-# 200 dpi (para o PDF de arquitetura). Nada é baixado aqui: as ferramentas vêm de ferramentas.ps1.
-# Uso: pwsh -File docs\uml\render.ps1 [-Pasta ..\plantuml-render]
-param([string]$Pasta = "..\plantuml-render")
+# 200 dpi. Nada é baixado aqui: as ferramentas vêm de ferramentas.ps1.
+# Uso: pwsh -File docs\uml\render.ps1 [-Pasta PASTA]   (padrão: plantuml-render, ao lado do repositório)
+param([string]$Pasta = (Join-Path $PSScriptRoot "..\..\..\plantuml-render"))
 $ErrorActionPreference = "Stop"
 $jar = Join-Path $Pasta "plantuml-1.2026.10.jar"
 $esperado = "e9bc9e6b2eb715e8c0c929f3dcb5fc1923be13f37599b09c293c66d354e88686"
