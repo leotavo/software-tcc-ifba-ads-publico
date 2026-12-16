@@ -9,28 +9,33 @@ oráculos da regressão em `tests/ouro/original/`, também do semestre, que o pr
 
 ## Para a banca
 
-O registro de trabalho do software, com os nomes internos de cada etapa (pacotes, críticas, decisões), está na
-seção "Registro de desenvolvimento". Os comentários do código (`src/`, `tests/`) e os nomes dos testes usam os mesmos
-nomes: "pacote N" é uma etapa de trabalho, e o registro se organiza por pacote; ADR, painéis, críticas e siglas como
-G4, V5 ou §6e vêm de documentos do repositório do texto, que não é público. Prefixos de teste como `test_pacote_9_`,
-`test_a4_` ou `test_t9_` remetem a esses nomes. O código ficou com eles para o `src` da `develop` seguir perto do da
-*tag* `execucao-congelada-v2`: difere só no texto de duas docstrings (`execucao.py` e `particao.py`), sem mudar o que a
-execução faz. Por isso `--congelar` e `--historia-6`, que exigem o código da execução, param na `develop` e rodam no
-*checkout* da *tag*. O que o TCC cita está aqui:
+O registro de trabalho do software, com os nomes internos de cada etapa (pacotes, críticas, decisões), está na seção
+"Registro de desenvolvimento". Os comentários do código (`src/`, `tests/`) e os nomes dos testes usam os mesmos nomes:
+"pacote N" é uma etapa de trabalho, e o registro se organiza por pacote; ADR, painéis, críticas e siglas como G4, V5 ou
+§6e vêm de documentos do repositório do texto, que não é público. Prefixos de teste como `test_pacote_9_`, `test_a4_` ou
+`test_t9_` remetem a esses nomes. O mesmo vale para `coleta/` (o `p6` de `coleta_p6.py` e `achata_p6.py` é o pacote 6) e
+para os comentários dos arquivos versionados de `tests/ouro/`. O código ficou com eles para o `src` da `develop` seguir
+perto do da *tag* `execucao-congelada-v2`: difere só no texto de duas docstrings (`execucao.py` e `particao.py`), sem
+mudar o que a execução faz. Por isso `--congelar` e `--historia-6`, que exigem o código da execução, param na `develop`
+e rodam no *checkout* da *tag*. O que o TCC cita está aqui:
 
 - **Execução publicada:** *tag* `execucao-congelada-v2` (*commit* `4d63121`), feita com o código do *commit* `9ca5913`,
   que é a *tag* `manifesto-v4`. Previsões, tabelas e resumos SHA-256 em `congelada/`; as duas tabelas do texto são
   `congelada/medida/tabela-medida.tex` e `tabela-por-ativo.tex`.
-- **Identificadores antigos:** os arquivos de `congelada/`, `execucoes.tsv`, um teste de `tests/ouro/` e a mensagem
-  da *tag* `execucao-congelada-v2` citam o *commit* `11a8961`. É o mesmo *commit* `9ca5913` com o identificador que
-  tinha antes da publicação, que tirou do histórico os dados da B3 e o e-mail do autor. Esses arquivos ficam como foram
-  gravados, para os resumos SHA-256 continuarem batendo.
+- **Identificadores antigos:** a publicação tirou do histórico os dados da B3 e o e-mail do autor, e com isso todo
+  *commit* ganhou outro identificador. Os arquivos gravados antes dela citam os identificadores antigos: os de
+  `congelada/`, `execucoes.tsv`, testes e saídas de `tests/ouro/`, `tests/test_rnf3.py`,
+  `verificacoes/gb_perturbacao.py` e a mensagem da *tag* `execucao-congelada-v2`. Eles ficam como foram gravados, para
+  os resumos SHA-256 continuarem batendo. Os 14 *commits* citados, com o identificador antigo e o deste repositório:
+  `11a8961` → `9ca5913` (o da execução publicada), `29f6270` → `54d02e6`, `8a03fea` → `e37002b`, `a9d5e3f` → `0b672fc`,
+  `35695d5` → `ab26ab9`, `16c35d8` → `f5abcec`, `084def3` → `8fe0352`, `ac74ec4` → `a1d4f29`, `fd0e9a5` → `1c8c821`,
+  `9624b92` → `5f72115`, `0dbfd8d` → `c5069a6`, `e172c38` → `834b772`, `dc5611b` → `da4dc71` e `9a6d8cb` → `6a3727d`.
 - **Diagramas UML:** `docs/uml/` (*commit* `4547cd6`).
 - **Testes:** depois da instalação de "Como rodar", `python -m pytest` (de 5 a 22 min conforme a máquina, medidos em 15
-  e 16/12/2026). Neste repositório, um teste falha sempre, pela falta de `cruzamento-proventos.csv` (ver "Dados"). Os
-  testes `ouro` leem os dados da B3, que ficam fora do repositório; sem eles, são pulados. Na *tag*
-  `execucao-congelada-v2`, um deles, `tests/ouro/test_proventos_listados.py`, não é pulado e falha sem os dados; na
-  `develop` ele foi corrigido.
+  e 16/12/2026). Neste repositório, a parte de um teste que confere `cruzamento-proventos.csv` é pulada, porque o
+  arquivo não está aqui (ver "Dados"). Os testes `ouro` leem os dados da B3, que ficam fora do repositório; sem eles,
+  são pulados. Na *tag* `execucao-congelada-v2`, um deles, `tests/ouro/test_proventos_listados.py`, não é pulado e falha
+  sem os dados; na `develop` ele foi corrigido.
 - **Refazer o estudo:** com os dados da B3, pela seção "Reprodução por terceiro". O estudo é o último comando,
   `python -m avaliacao --fase 3`, que levou 17 min num clone deste repositório, na máquina do autor, em 16/12/2026.
 - **Nomes:** "fase" é a do TCC; "estado do dia" é o dia de alta ou de baixa do TCC.
@@ -104,8 +109,8 @@ python -m avaliacao --fase 3
 
 `fatores.csv` e `cruzamento-proventos.csv` não estão neste repositório: são derivados dos dados da B3, que não podem
 ser publicados. O segundo se refaz com `--cvm` (ver "Reprodução por terceiro"); sem o primeiro, `--fatores` e
-`--historia-6` não rodam. O teste `test_cruzamento_e_cvm_presos_pelas_chaves_do_manifesto` falha sempre neste
-repositório, pela falta do `cruzamento-proventos.csv`.
+`--historia-6` não rodam. O teste `test_cruzamento_e_cvm_presos_pelas_chaves_do_manifesto` confere aqui só a regra
+`[cvm]` e pula a conferência do `cruzamento-proventos.csv`; no *checkout* da *tag* `execucao-congelada-v2`, ele falha.
 
 Ficam em `dados/`, fora do git (direitos e tamanho). O manifesto guarda o nome e o SHA-256 de cada arquivo, e a execução
 para se algum faltar ou diferir (RF28).
