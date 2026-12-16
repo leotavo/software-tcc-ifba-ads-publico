@@ -189,7 +189,7 @@ def marcar_saltos(painel: pd.DataFrame, valores: dict) -> pd.DataFrame:
 
 
 def limite_do_corte(janela: str, corte: tuple[pd.Timestamp, pd.Timestamp], valores: dict) -> pd.Timestamp | None:
-    """Limite de fim de rótulo do corte, tirado do próprio corte e do manifesto (pacote 7, Codex §12; crítica, A1).
+    """Limite de fim de rótulo do corte, tirado do próprio corte e do manifesto (pacote 7, plano §12; crítica, A1).
 
     Corte que termina antes de `[periodos] teste_inicio` é validação e recebe esse limite, para a seleção não ler preço
     do teste; corte que começa nele ou depois é janela de teste e não tem limite. O nome tem de bater com o corte:
