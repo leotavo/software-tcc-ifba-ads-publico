@@ -194,4 +194,7 @@ def test_cruzamento_e_cvm_presos_pelas_chaves_do_manifesto():
 
     regra = MANIFESTO["cvm"]
     assert cvm.regra_sha256(regra) == regra["regra_sha256"]
-    assert hashlib.sha256((manifesto.RAIZ / regra["cruzamento"]).read_bytes()).hexdigest() == regra["cruzamento_sha256"]
+    cruzamento = manifesto.RAIZ / regra["cruzamento"]
+    if not cruzamento.exists():
+        pytest.skip("cruzamento-proventos.csv ausente (derivado dos dados da B3): ver README, seção Dados")
+    assert hashlib.sha256(cruzamento.read_bytes()).hexdigest() == regra["cruzamento_sha256"]
