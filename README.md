@@ -4,8 +4,8 @@ Mede a acurácia balanceada de quatro classificadores nos dias de alta e nos dia
 ativos da B3 (2010–2025), e a diferença entre as duas, com intervalo e regra de decisão escritos antes de rodar.
 Não recomenda investimentos.
 
-O desenho está no texto do TCC e no ADR-0013 (repositório do texto). Todo o código foi escrito no semestre; nada
-foi copiado de trabalho anterior.
+O desenho está no texto do TCC. Todo o código do produto foi escrito no semestre. Os únicos arquivos copiados são os
+oráculos da regressão em `tests/ouro/original/`, também do semestre, que o produto não importa (ver `ORIGEM.md` ali).
 
 ## Para a banca
 
@@ -17,17 +17,16 @@ seção "Registro de desenvolvimento". O que o TCC cita está aqui:
   `congelada/medida/tabela-medida.tex` e `tabela-por-ativo.tex`.
 - **Identificadores antigos:** os arquivos de `congelada/`, `execucoes.tsv`, um teste de `tests/ouro/` e a mensagem
   da *tag* `execucao-congelada-v2` citam o *commit* `11a8961`. É o mesmo *commit* `9ca5913` com o identificador que
-  tinha antes da publicação, que tirou do histórico os dados da B3 e os dados pessoais. Esses arquivos ficam como foram
+  tinha antes da publicação, que tirou do histórico os dados da B3 e o e-mail do autor. Esses arquivos ficam como foram
   gravados, para os resumos SHA-256 continuarem batendo.
 - **Diagramas UML:** `docs/uml/` (*commit* `4547cd6`).
-- **Testes:** depois da instalação de "Como rodar", `python -m pytest` (de 15 a 22 min, medidos em 15 e 16/12/2026). Os
+- **Testes:** depois da instalação de "Como rodar", `python -m pytest` (de 5 a 22 min conforme a máquina, medidos em 15
+  e 16/12/2026). Neste repositório, um teste falha sempre, pela falta de `cruzamento-proventos.csv` (ver "Dados"). Os
   testes `ouro` leem os dados da B3, que ficam fora do repositório; sem eles, são pulados. Na *tag*
   `execucao-congelada-v2`, um deles, `tests/ouro/test_proventos_listados.py`, não é pulado e falha sem os dados; na
   `develop` ele foi corrigido.
 - **Refazer o estudo:** com os dados da B3, pela seção "Reprodução por terceiro". O estudo é o último comando,
-  `python -m avaliacao --fase 3`; os quatro anteriores baixam e conferem os dados. A estimativa deste README para o
-  último comando é de 7 min de etapa A, 15 min de etapa B e 1,5 a 2 min da diferença modelo − linha de base (seção
-  "Execução congelada" de `docs/registro-de-desenvolvimento.md`).
+  `python -m avaliacao --fase 3`, que levou 17 min num clone deste repositório, na máquina do autor, em 16/12/2026.
 - **Nomes:** "fase" é a do TCC; "estado do dia" é o dia de alta ou de baixa do TCC.
 
 ## Como rodar
@@ -42,30 +41,33 @@ python -m pytest
 ruff check .
 ```
 
-`python -m pytest -m "not ouro"` pula a regressão sobre os arquivos reais de `dados/`. A suíte inteira levou de 15 a
-22 min nas medidas de 15 e 16/12/2026, com e sem os dados; sem `dados/`, os ouro são pulados. Todo teste declara os
+`python -m pytest -m "not ouro"` pula a regressão sobre os arquivos reais de `dados/`. A suíte inteira levou de 5 a
+22 min nas medidas de 15 e 16/12/2026, conforme a máquina e a carga; sem `dados/`, os ouro são pulados. Todo teste declara os
 requisitos que cobre com `@pytest.mark.rf(...)`; a coleta para se algum não declarar.
 
 O estudo inteiro roda com `python -m avaliacao --fase 3` (a execução congelada; "Execução congelada", em
-`docs/registro-de-desenvolvimento.md`). Um terceiro com um clone do repositório refaz tudo pela receita da seção
-seguinte.
+`docs/registro-de-desenvolvimento.md`). Com os dados da B3, um terceiro refaz o estudo pela receita da seção seguinte.
 
 ## Reprodução por terceiro
 
-Decisão do autor de 13/11/2026 (ADR-0013, §6e, no repositório do texto). Na raiz de um clone com acesso ao servidor (a
-execução confere a *tag* do manifesto nele, RNF7), depois da instalação de "Como rodar". O primeiro passo é o *checkout*
-da *tag* da execução: a história 6 (a reconferência da *tag* com os dados da B3, sem treinar) exige que o código de HEAD
-seja o da execução (`codigo_da_execucao`), e, para estes comandos, vale o README da árvore da *tag*:
+Na raiz de um clone deste repositório, depois da instalação de "Como rodar". A execução confere a *tag* do manifesto no
+servidor de origem do clone (RNF7).
 
 ```bash
 git checkout execucao-congelada-v2
+printf '*.egg-info/\ncruzamento-proventos.csv\n' >> .git/info/exclude
+python -m pip install pypdf==4.3.1
 python -m avaliacao --baixar
 python -m avaliacao --coletar
-python -m avaliacao --fatores
-python -m avaliacao --historia-6
+python -m avaliacao --cvm
 python -m avaliacao --fase 3
 ```
 
+- **`checkout` da *tag*:** o código tem de ser o da execução publicada. O README da *tag* é o antigo; para estes
+  comandos, vale este.
+- **`.git/info/exclude`:** `--fase 3` exige árvore limpa. A instalação deixa `src/avaliacao.egg-info/` e o `--cvm` grava
+  `cruzamento-proventos.csv`, nenhum dos dois versionado. As duas linhas os tiram do `git status` sem mudar nenhum
+  arquivo do repositório.
 - **`--baixar`** traz para `dados/` os 16 ZIPs anuais do COTAHIST do endereço de `[dados] cotahist_endereco` (página de
   séries históricas da B3:
   <https://www.b3.com.br/pt_br/market-data-e-indices/servicos-de-dados/market-data/historico/mercado-a-vista/series-historicas/>).
@@ -75,30 +77,32 @@ python -m avaliacao --fase 3
 - **`--coletar [PASTA]`** roda, dentro do software, os coletores de `coleta/` (os mesmos das coletas de 10/10 e
   07/11/2026, com as mesmas chamadas ao portal de empresas listadas da B3; só leitura, sem login, cerca de 30 chamadas)
   numa pasta ignorada pelo git (padrão: `dados/recoleta-<data de hoje>/`), cada coletor com o seu registro de chamadas,
-  e depois o reconstrutor, que grava em `dados/` os dois arquivos com os nomes e os bytes do manifesto. Se faltar linha
-  (o portal revisou ou retirou uma linha), a coleta como veio vai para `dados/` só se der a tabela de fatores versionada
-  (`docs/registro-de-desenvolvimento.md`); senão nada é gravado. `--coletar PASTA --sem-rede` refaz o CSV dos eventos e
-  a reconstrução a partir do que já está em `PASTA`, sem consultar o portal.
-- **`--fatores`** confere a coleta em `dados/` pela tabela de fatores versionada e não grava nada.
-- **`--historia-6`** reconfere a *tag* da execução congelada com os dados da B3, sem treinar ("Execução congelada", em
-  `docs/registro-de-desenvolvimento.md`). A pasta sem sufixo quer dizer história 6 terminada, aceita ou não: o aceite
-  está em `comparacao-com-a-tag.csv` e no código de saída do comando.
-- **`--fase 3`** roda o estudo. Pede *commit* limpo (as pastas de `dados/` e `saidas/` são ignoradas pelo git) e os
-  bytes do manifesto em todos os arquivos de `dados/` (RF28): com uma coleta que só passou pela tabela de fatores,
-  ela para, e a reconferência é a da história 6 (decisão do autor de 16/11/2026). Só com
-  os bytes do manifesto as previsões refeitas têm o SHA-256 das da *tag* (elas gravam o SHA-256 do arquivo lido).
+  e depois o reconstrutor, que grava em `dados/` os dois arquivos com os nomes e os bytes do manifesto. Se o portal
+  revisou ou retirou uma linha, o comando para: a conferência pela tabela de fatores precisa de `fatores.csv`, que não
+  está neste repositório. `--coletar PASTA --sem-rede` refaz o CSV dos eventos e a reconstrução a partir do que já está
+  em `PASTA`, sem consultar o portal.
+- **`pypdf` e `--cvm`:** o `--cvm` lê os documentos da CVM com o `pypdf` 4.3.1, que fica fora do `requirements.lock`
+  porque a execução não o usa. Baixa o índice e os documentos para `dados/cvm-ipe/` e refaz `cruzamento-proventos.csv`;
+  a execução só aceita o arquivo com o SHA-256 de `[cvm] cruzamento_sha256`. Com os documentos baixados em novembro de
+  2026 (`--cvm --sem-rede`), o arquivo saiu igual; com documentos baixados de novo, isso não foi medido. O `pypdf`
+  imprime avisos sobre números mal formados em alguns documentos; eles não mudaram o arquivo.
+- **`--fase 3`** roda o estudo. Pede os bytes do manifesto em todos os arquivos de `dados/` (RF28). Medido em 16/12/2026
+  num clone deste repositório, com os dados da B3 já baixados: 17 min, e as tabelas e intervalos de
+  `saidas/<execução>/medida/` saíram iguais aos de `congelada/medida/`; nos dois `.tex`, só a linha do *commit* muda
+  (`11a8961` na *tag*, `4d63121` aqui). A execução acrescenta uma linha a `execucoes.tsv`, que fica modificado.
+- **Não rodam neste repositório:** `--fatores` (confere a coleta pela tabela de fatores, `fatores.csv`, que não está
+  aqui) e `--historia-6` (a reconferência da *tag*: lê em `congelada/etapa-a.json` o *commit* `11a8961`, que aqui se
+  chama `9ca5913`; ver "Identificadores antigos").
 
 ## Dados
 
 `fatores.csv` e `cruzamento-proventos.csv` não estão neste repositório: são derivados dos dados da B3, que não podem
-ser publicados. Sem `fatores.csv`, `--fatores` e `--historia-6` param, e `--coletar` também para se a coleta do portal
-vier com outros bytes. Sem `cruzamento-proventos.csv`, `--fase 3` para na conferência da segunda fonte; o arquivo se
-refaz com `python -m avaliacao --cvm`, e a execução só o aceita com o SHA-256 de `[cvm] cruzamento_sha256`. O teste
-`test_cruzamento_e_cvm_presos_pelas_chaves_do_manifesto` falha sempre neste repositório, pela falta desse arquivo.
+ser publicados. O segundo se refaz com `--cvm` (ver "Reprodução por terceiro"); sem o primeiro, `--fatores` e
+`--historia-6` não rodam. O teste `test_cruzamento_e_cvm_presos_pelas_chaves_do_manifesto` falha sempre neste
+repositório, pela falta do `cruzamento-proventos.csv`.
 
 Ficam em `dados/`, fora do git (direitos e tamanho). O manifesto guarda o nome e o SHA-256 de cada arquivo, e a execução
-para se algum faltar ou diferir (RF28). Desde 16/11/2026, um arquivo do portal com outros bytes passa pela tabela de
-fatores só em `--coletar`, `--fatores` e `--historia-6`.
+para se algum faltar ou diferir (RF28).
 
 - `COTAHIST_A2010.ZIP` a `COTAHIST_A2025.ZIP`: séries históricas anuais da B3 (`--baixar`).
 - `proventos_b3-2026-11-14.csv`: proventos coletados no portal de empresas listadas da B3 em 14/11/2026, reconstruídos
