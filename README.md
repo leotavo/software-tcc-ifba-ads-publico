@@ -10,7 +10,10 @@ oráculos da regressão em `tests/ouro/original/`, também do semestre, que o pr
 ## Para a banca
 
 O registro de trabalho do software, com os nomes internos de cada etapa (pacotes, críticas, decisões), está na
-seção "Registro de desenvolvimento". O que o TCC cita está aqui:
+seção "Registro de desenvolvimento". Os comentários do código (`src/`, `tests/`) usam os mesmos nomes: "pacote N" é
+uma etapa de trabalho, e o registro se organiza por pacote; ADR, painéis, críticas e siglas como G4, V5 ou §6e vêm de
+documentos do repositório do texto, que não é público. O código ficou com esses nomes para o `src` da `develop`
+seguir igual ao da *tag* `execucao-congelada-v2`. O que o TCC cita está aqui:
 
 - **Execução publicada:** *tag* `execucao-congelada-v2` (*commit* `4d63121`), feita com o código do *commit* `9ca5913`,
   que é a *tag* `manifesto-v4`. Previsões, tabelas e resumos SHA-256 em `congelada/`; as duas tabelas do texto são
