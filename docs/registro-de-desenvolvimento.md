@@ -1,5 +1,7 @@
 # Registro de desenvolvimento
 
+Os ADR, painéis, críticas e o plano citados aqui são documentos do repositório do texto do TCC, que não é público.
+
 Texto movido do README.md sem mudança de palavras, salvo a linha da fase 3 da tabela "Estado", que passou a separar o *commit* do código (`9ca5913`) do da *tag* (`4d63121`); só os títulos de seção entre parênteses foram acrescentados para dizer de onde veio cada trecho. Os identificadores de *commit* foram trocados pelos do repositório publicado (ver "Identificadores antigos" no README), e a tabela de fatores ganhou a ressalva de que não está neste repositório.
 
 ## Tabela de fatores (da seção "Reprodução por terceiro" do README)
