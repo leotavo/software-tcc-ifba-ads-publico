@@ -1,4 +1,4 @@
-# Cópias fixadas (prévias ao produto)
+# Cópias fixadas (anteriores ao produto, do semestre)
 
 Arquivos copiados, usados só como oráculo da regressão em `tests/ouro/`. O produto não os importa e não implementa as
 heurísticas deles (filtro BDI 02 e 14, preço sem FATCOT, reescala por salto).

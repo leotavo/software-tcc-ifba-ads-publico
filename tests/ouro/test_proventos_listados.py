@@ -18,7 +18,7 @@ VALORES = manifesto.carregar()
 
 
 @pytest.mark.rf("RF29")
-def test_listados_do_relatorio_iguais_aos_do_ouro():
+def test_listados_do_relatorio_iguais_aos_do_ouro(dados_conferidos):
     ativos = VALORES["ativos"]
     bruto = ler_zips(
         manifesto.arquivos_cotahist(VALORES), ativos["codigos"], ativos["mercado"], VALORES["dados"]["codificacao"]

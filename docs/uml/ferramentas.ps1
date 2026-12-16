@@ -1,11 +1,11 @@
-# Baixa as ferramentas de render dos diagramas UML (painel 107, X3; aprovação do autor de 21/11/2026) numa pasta fora do
-# repositório, sem instalador e sem mexer no PATH, e confere o SHA-256 de cada arquivo contra o publicado pela origem.
+# Baixa as ferramentas de render dos diagramas UML numa pasta fora do repositório, sem instalador e sem mexer no PATH,
+# e confere o SHA-256 de cada arquivo contra o publicado pela origem.
 #   1) plantuml-1.2026.10.jar (GitHub plantuml/plantuml; SHA-256 do digest do asset na release)
 #   2) JRE Eclipse Temurin 21, zip para Windows x64 (API da Adoptium; SHA-256 da própria API)
 #   3) Graphviz 16.1.2, zip para Windows 64 bits (releases do projeto no GitLab; SHA-256 do arquivo .sha256 publicado)
-# Uso: pwsh -File docs\uml\ferramentas.ps1 [-Pasta ..\plantuml-render]
+# Uso: pwsh -File docs\uml\ferramentas.ps1 [-Pasta PASTA]   (padrão: plantuml-render, ao lado do repositório)
 # Para tirar tudo: apagar a pasta (prevista até a entrega final, 09/01/2027).
-param([string]$Pasta = "..\plantuml-render")
+param([string]$Pasta = (Join-Path $PSScriptRoot "..\..\..\plantuml-render"))
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 New-Item -ItemType Directory -Force $Pasta | Out-Null
