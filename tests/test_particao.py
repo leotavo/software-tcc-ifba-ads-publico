@@ -90,7 +90,7 @@ def test_treino_vazio_para_a_execucao(painel):
         particionar(painel, painel["data"].min(), pd.Timestamp("2012-06-30"), limite_rotulo=None)
 
 
-@pytest.mark.rf("RF09")
+@pytest.mark.rf("RF09", "RNF2")
 def test_treino_contaminado_para_a_execucao(painel):
     inicio = pd.Timestamp("2016-01-01")
     contaminado = painel.index[painel["data"] < inicio]  # sem purga
@@ -100,7 +100,7 @@ def test_treino_contaminado_para_a_execucao(painel):
 
 @pytest.mark.rf("RF10")
 def test_pacote_7_chamada_sem_limite_de_rotulo_e_erro(painel):
-    # Codex §12: o limite é obrigatório e nomeado; esquecê-lo numa validação não pode virar "sem limite".
+    # Plano §12: o limite é obrigatório e nomeado; esquecê-lo numa validação não pode virar "sem limite".
     inicio, fim = origens_de_validacao([2014])[0]
     with pytest.raises(TypeError, match="limite_rotulo"):
         particionar(painel, inicio, fim)
@@ -108,7 +108,7 @@ def test_pacote_7_chamada_sem_limite_de_rotulo_e_erro(painel):
         particionar(painel, inicio, fim, TESTE_INICIO)  # posicional também é erro
 
 
-@pytest.mark.rf("RF09")
+@pytest.mark.rf("RF09", "RNF2")
 def test_g12_borda_da_guarda_fim_de_rotulo_no_dia_do_inicio_para():
     # Pacote 16 (G12, decisão do autor de 13/11/2026): a guarda redundante de `particao.py` compara com `>=`. Um rótulo
     # do treino que termina no próprio dia em que a avaliação começa já vaza e para; um dia antes, não.

@@ -44,7 +44,7 @@ def test_sha256_dos_arquivos_em_ordem_e_sem_a_propria_lista(tmp_path):
     assert texto == f"{hashlib.sha256(b'1\n').hexdigest()}  a.csv\n{hashlib.sha256(b'2\n').hexdigest()}  b.csv\n"
 
 
-@pytest.mark.rf("RF29", "RF30")
+@pytest.mark.rf("RF29", "RF30", "RNF2")
 def test_relatorio_traz_commit_tag_tempo_maquina_tentativas_e_o_que_ficou_de_fora():
     campos = {
         "fase": 1,

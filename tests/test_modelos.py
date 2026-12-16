@@ -110,7 +110,7 @@ def test_previsao_sobe_so_quando_o_escore_passa_do_limiar():
     assert previsao[escore == 0.5].sum() == 0
 
 
-@pytest.mark.rf("RF12")
+@pytest.mark.rf("RF12", "RNF2")
 def test_a2_treino_com_rotulo_que_alcanca_a_avaliacao_para_antes_do_fit():
     painel = _painel()
     painel["fim_rotulo"] = pd.bdate_range("2012-01-09", periods=len(painel))

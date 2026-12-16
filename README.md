@@ -10,10 +10,13 @@ oráculos da regressão em `tests/ouro/original/`, também do semestre, que o pr
 ## Para a banca
 
 O registro de trabalho do software, com os nomes internos de cada etapa (pacotes, críticas, decisões), está na
-seção "Registro de desenvolvimento". Os comentários do código (`src/`, `tests/`) usam os mesmos nomes: "pacote N" é
-uma etapa de trabalho, e o registro se organiza por pacote; ADR, painéis, críticas e siglas como G4, V5 ou §6e vêm de
-documentos do repositório do texto, que não é público. O código ficou com esses nomes para o `src` da `develop`
-seguir igual ao da *tag* `execucao-congelada-v2`. O que o TCC cita está aqui:
+seção "Registro de desenvolvimento". Os comentários do código (`src/`, `tests/`) e os nomes dos testes usam os mesmos
+nomes: "pacote N" é uma etapa de trabalho, e o registro se organiza por pacote; ADR, painéis, críticas e siglas como
+G4, V5 ou §6e vêm de documentos do repositório do texto, que não é público. Prefixos de teste como `test_pacote_9_`,
+`test_a4_` ou `test_t9_` remetem a esses nomes. O código ficou com eles para o `src` da `develop` seguir perto do da
+*tag* `execucao-congelada-v2`: difere só no texto de duas docstrings (`execucao.py` e `particao.py`), sem mudar o que a
+execução faz. Por isso `--congelar` e `--historia-6`, que exigem o código da execução, param na `develop` e rodam no
+*checkout* da *tag*. O que o TCC cita está aqui:
 
 - **Execução publicada:** *tag* `execucao-congelada-v2` (*commit* `4d63121`), feita com o código do *commit* `9ca5913`,
   que é a *tag* `manifesto-v4`. Previsões, tabelas e resumos SHA-256 em `congelada/`; as duas tabelas do texto são
