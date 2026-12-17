@@ -30,7 +30,7 @@ e rodam no *checkout* da *tag*. O que o TCC cita está aqui:
   `11a8961` → `9ca5913` (o da execução publicada), `29f6270` → `54d02e6`, `8a03fea` → `e37002b`, `a9d5e3f` → `0b672fc`,
   `35695d5` → `ab26ab9`, `16c35d8` → `f5abcec`, `084def3` → `8fe0352`, `ac74ec4` → `a1d4f29`, `fd0e9a5` → `1c8c821`,
   `9624b92` → `5f72115`, `0dbfd8d` → `c5069a6`, `e172c38` → `834b772`, `dc5611b` → `da4dc71` e `9a6d8cb` → `6a3727d`.
-- **Diagramas UML:** `docs/uml/` (*commit* `4547cd6`).
+- **Diagramas UML:** `docs/uml/` (*commit* `bfd986b`).
 - **Testes:** depois da instalação de "Como rodar", `python -m pytest` (de 5 a 22 min conforme a máquina, medidos em 15
   e 16/12/2026). Neste repositório, a parte de um teste que confere `cruzamento-proventos.csv` é pulada, porque o
   arquivo não está aqui (ver "Dados"). Os testes `ouro` leem os dados da B3, que ficam fora do repositório; sem eles,
