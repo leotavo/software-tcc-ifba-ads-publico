@@ -33,17 +33,17 @@ rectangle "Software de avaliação (src/avaliacao)" {
 
 Rep --> UC01
 Rep --> UC02
-Rep --> UC03
-Rep --> UC04
 Rep --> UC05
 Rep --> UC06
+Rep --> UC12
 
 Pes --> UC07
 Pes --> UC08
 Pes --> UC09
 Pes --> UC10
 Pes --> UC11
-Pes --> UC12
+Pes --> UC03
+Pes --> UC04
 
 UC01 --> B3
 UC02 --> B3
@@ -70,7 +70,7 @@ UC09 ..> UCtag : <<include>>
 UC09 ..> UCreg : <<include>>
 
 legend bottom
-  O Pesquisador herda os casos do Reprodutor (generalização). Os casos do Reprodutor são os cinco da receita
+  O Pesquisador herda os casos do Reprodutor (generalização). Os casos do Reprodutor são os quatro da receita
   de reprodução por terceiro do README do repositório e a escolha das configurações (história 4), que não exige a tag.
   Entre parênteses, os requisitos que cada caso acrescenta (RF, RNF e histórias do documento de requisitos).
 endlegend
