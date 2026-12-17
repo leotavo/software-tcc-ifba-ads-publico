@@ -16,8 +16,8 @@ O registro de trabalho do software, com os nomes internos de cada etapa (pacotes
 `test_t9_` remetem a esses nomes. O mesmo vale para `coleta/` (o `p6` de `coleta_p6.py` e `achata_p6.py` é o pacote 6) e
 para os comentários dos arquivos versionados de `tests/ouro/`. O código ficou com eles para o `src` da `develop` seguir
 perto do da *tag* `execucao-congelada-v2`: difere só no texto de duas docstrings (`execucao.py` e `particao.py`), sem
-mudar o que a execução faz. Por isso `--congelar` e `--historia-6`, que exigem o código da execução, param na `develop`
-e rodam no *checkout* da *tag*. O que o TCC cita está aqui:
+mudar o que a execução faz. Por isso `--congelar`, que exige o código da execução, para na `develop` e roda no
+*checkout* da *tag*; o `--historia-6` não roda neste repositório (ver adiante). O que o TCC cita está aqui:
 
 - **Execução publicada:** *tag* `execucao-congelada-v2` (*commit* `4d63121`), feita com o código do *commit* `9ca5913`,
   que é a *tag* `manifesto-v4`. Previsões, tabelas e resumos SHA-256 em `congelada/`; as duas tabelas do texto são

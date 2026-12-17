@@ -4,7 +4,7 @@ Os quatro diagramas do *software*: casos de uso, componentes, implantação e cl
 conceitual**. O fonte é PlantUML (`*.puml`, com o estilo comum em `estilo.iuml`); o SVG versionado fica ao lado de cada
 fonte. Conferidos contra `src/` do *commit* `4353fdf`, cujo `src/` e `manifesto.toml` são os do código da
 `execucao-congelada-v2` (`9ca5913`; a *tag* está no *commit* `4d63121`). O TCC os traz no Apêndice B, renderizados do
-*commit* `4547cd6`.
+*commit* `bfd986b`.
 
 | Diagrama | Fonte | O que mostra |
 |---|---|---|
@@ -64,9 +64,9 @@ caixas podem sair com larguras um pouco diferentes; o conteúdo não muda. PNG a
 mesmo SHA-256 (conferido nos diagramas que não mudaram entre duas execuções). A pasta das ferramentas fica até a entrega final
 (09/01/2027) e depois é apagada.
 
-| Render (21/11/2026; casos de uso e implantação de novo em 15/12/2026) | SHA-256 |
+| Render (21/11/2026; implantação de novo em 15/12/2026; casos de uso de novo em 17/12/2026) | SHA-256 |
 |---|---|
-| `casos-de-uso.svg` | `2cd3232c5f287971f83e5a9e4810966a129c7ae13b7c90e5cc7b64db268c5210` |
+| `casos-de-uso.svg` | `2ac104e73b9cb892e91f8ac6bbeebb1103e9732fac8688eeb3d2849ddc3dad95` |
 | `componentes.svg` | `3f19d1c6e097af1c727be706ae9b23aaaf649c055a17daec4119c957a301deb8` |
 | `implantacao.svg` | `e030d3ad7e5e3e51189186cf3b68ed313f2d36d42459bd233236b140c61f8a82` |
 | `classes-conceitual.svg` | `086cbc82e3f09735711a8f5b44a12d14f5abc2b71bab2d77362ad82b6d6a73d9` |
